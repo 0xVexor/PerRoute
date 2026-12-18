@@ -41,14 +41,20 @@ public final class IsolatedCore implements AutoCloseable {
     }
 
     public static IsolatedCore start(String configJson, int socksPort, Consumer<String> onLine) throws IOException {
-        XrayRuntime runtime = XrayRuntime.current();
+        return start(XrayRuntime.current(), AppDirectories.dataDirectory(), configJson, socksPort, onLine);
+    }
+
+    public static IsolatedCore start(XrayRuntime runtime, Path dataDirectory, String configJson,
+                                     int socksPort, Consumer<String> onLine) throws IOException {
         Path executable = runtime.requireExecutable(false);
-        Path config = AppDirectories.dataDirectory().resolve("probes").resolve("isolated-" + UUID.randomUUID() + ".json");
+        Path config = dataDirectory.resolve("probes").resolve("isolated-" + UUID.randomUUID() + ".json");
         Files.createDirectories(config.getParent());
         Files.writeString(config, configJson, StandardCharsets.UTF_8);
         try {
-            Process process = new ProcessBuilder(executable.toString(), "run", "-config", config.toString())
-                    .directory(runtime.directory().toFile()).redirectErrorStream(true).start();
+            ProcessBuilder builder = new ProcessBuilder(executable.toString(), "run", "-config", config.toString())
+                    .directory(runtime.directory().toFile()).redirectErrorStream(true);
+            DesktopEnvironmentShield.stripProxyEnvironment(builder.environment());
+            Process process = builder.start();
             return new IsolatedCore(process, config, socksPort, onLine);
         } catch (IOException | RuntimeException error) {
             Files.deleteIfExists(config);

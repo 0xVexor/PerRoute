@@ -1,0 +1,66 @@
+{
+  "manifest_version": 3,
+  "name": "Egress Zero-Leak Shield",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqsTUU6qfX+jM/QuB21ZG4FgIGXJpfcv/d+frMAaaRHgli83cnzwkAppqv9WNyezZ9HQKyXl1WFMmEB4A7l5j2sZzOJ8CSJe4fEreAN4CCWdrx6xkB5W17/Yvb7OVj2cY4HAcAlViWMp7rJYoTQExa8Yi3o6D5ADtYhkY9PNg7q9ifbZRlrtgqMHFuR/wKke7P+9yTI6lIQwGiWlQJg6nc2IQG+Cz7ZkZMiky7aAzJquyJFM/Rd4mMWd1iatvRD1qYCfUCBQhpSwQ77U3C4/vDmn7xr6mV7p/EDaEC3nliaA0XD6dflTkOEnVDeTbtgbIud9aPl8KaVYQUY9JCSAaIwIDAQAB",
+  "version": "1.0.0",
+  "version_name": "beta-1.0",
+  "description": "Zero-leak location shield and true per-site split tunneling for Chrome and Chromium browsers.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "proxy",
+    "storage",
+    "privacy",
+    "declarativeNetRequest",
+    "scripting",
+    "alarms",
+    "nativeMessaging",
+    "tabs",
+    "activeTab",
+    "browsingData",
+    "webRequest",
+    "webRequestAuthProvider"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background/main.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Egress Zero-Leak Shield",
+    "default_popup": "ui/popup.html",
+    "default_icon": {
+      "16": "icons/icon-off-16.png",
+      "32": "icons/icon-off-32.png",
+      "48": "icons/icon-off-48.png"
+    }
+  },
+  "options_ui": {
+    "page": "ui/options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'self' http://127.0.0.1:* https://ipwho.is https://ipinfo.io https://ifconfig.me https://edns.ip-api.com https://cloudflare.com https://api.ipify.org; base-uri 'none'; frame-ancestors 'none'"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Open Egress Shield popup"
+    },
+    "toggle-connection": {
+      "suggested_key": { "default": "Alt+Shift+C" },
+      "description": "Connect or disconnect Zero-Leak Shield"
+    },
+    "toggle-site": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Toggle current site between Tunnel and Direct"
+    }
+  }
+}

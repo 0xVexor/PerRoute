@@ -153,6 +153,7 @@ internal class AutomationSettingsModel(private val shell: Shell) {
     var killSwitch by mutableStateOf(controller.killSwitch())
     var fastestOnConnect by mutableStateOf(controller.fastestOnConnect())
     var autoSpeedTest by mutableStateOf(controller.autoSpeedTest())
+    var autoDesktopShield by mutableStateOf(controller.autoDesktopShield())
     var adaptive by mutableStateOf(controller.adaptiveResources())
 
     class Option(val title: String, val detail: String, val value: Boolean, val set: (Boolean) -> Unit)
@@ -161,12 +162,14 @@ internal class AutomationSettingsModel(private val shell: Shell) {
         Option("Autoreconnect", "Reconnect after sleep, network changes or an unexpected core stop.", autoReconnect) { autoReconnect = it; controller.setAutoReconnect(it) },
         Option("Main server failover", "After three failed checks, switch the main server to the fastest reachable one.", autoFailover) { autoFailover = it; controller.setAutoFailover(it) },
         Option("Per-app killswitch", "Keep selected apps offline while their tunnel is unavailable.", killSwitch) { killSwitch = it; controller.setKillSwitch(it) },
+        Option("Automatic desktop & CLI shield", "Automatically set timezone, locale, and CLI proxy variables (Claude Code, Node, terminals) on Connect and restore them on Disconnect.", autoDesktopShield) { autoDesktopShield = it; shell.notify(controller.setAutoDesktopShield(it)) },
         Option("Fastest main server on connect", "Measure reachable servers and use the lowest latency as the main server when connecting.", fastestOnConnect) { fastestOnConnect = it; controller.setFastestOnConnect(it) },
         Option("Automatic speed tests", "After pinging, measure the download speed of the 10 best servers (up to 10 MB each).", autoSpeedTest) { autoSpeedTest = it; controller.setAutoSpeedTest(it) },
         Option("Save resources on battery and metered networks", AdaptiveResourcesDetail + resourceNow(), adaptive) { adaptive = it; shell.notify(controller.setAdaptiveResources(it)) }
     ).filter { option ->
         (option.title != "Per-app killswitch" || controller.perAppKillSwitchSupported()) &&
-            (option.title != "Save resources on battery and metered networks" || controller.capabilities().networkRecovery())
+            (option.title != "Automatic desktop & CLI shield" || controller.desktopEnvironmentShieldSupported()) &&
+            (option.title != "Save resources on battery and metered networks" || controller.resourceSavingSupported())
     }
 
     private fun resourceNow(): String {

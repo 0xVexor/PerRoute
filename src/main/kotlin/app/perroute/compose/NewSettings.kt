@@ -310,8 +310,8 @@ private fun NewRoutingSettings(shell: Shell) {
         note = "Every live route is checked through its own port once a minute. A failing route retries with growing delays (2 to 32 s), is rebuilt in place, and is checked every two minutes after five failures.") { model.changeMonitoring(it) }
     ToggleBlock("Traffic gateway", "Enables per-app bandwidth limits and detailed traffic. It relays each app's connections on this computer and never reads their contents. Smart per-app only.",
         model.gateway, enabled = !shell.locked && !shell.controller.gatewayRequired(), note = if (shell.controller.gatewayRequired()) "Required for macOS per-app routing." else if (shell.locked) "Disconnect to change. It sits in the data path." else "Change only while disconnected.") { model.changeGateway(it) }
-    if (IsMacDesktop) Note("macOS per-app routing handles IPv4 TCP. It does not block UDP or QUIC; a browser may use those connections directly.")
-    else ToggleBlock("Block QUIC", QuicDetail, model.quicBlocked, note = QuicNote) { model.changeQuic(it) }
+    ToggleBlock("Block QUIC", QuicDetail, model.quicBlocked, note = QuicNote) { model.changeQuic(it) }
+    if (shell.controller.gatewayRequired()) Note("macOS per-app routing handles IPv4 TCP. It does not block UDP or QUIC; a browser may use those connections directly.")
 }
 
 @Composable
@@ -324,10 +324,11 @@ private fun NewAutomation(shell: Shell) {
 
 @Composable
 private fun NewUpdates(shell: Shell) {
-    if (!shell.controller.capabilities().updates()) {
+    if (!shell.controller.updateCheckSupported()) {
         UnavailableFeature("Updates", "Install a newer signed app manually.")
         return
     }
+    val canAutoInstall = shell.controller.capabilities().updates()
     val model = settingsModel(shell, SettingsCategory.Updates) { UpdateSettingsModel(shell) }
     UpdateEffects(model)
     SettingBlock(model.headline, first = true) {
@@ -345,17 +346,20 @@ private fun NewUpdates(shell: Shell) {
         }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (model.available != null && model.downloaded == null) PrimaryButton(if (model.downloading) "Downloading…" else "Download ${model.available}",
+            if (canAutoInstall && model.available != null && model.downloaded == null) PrimaryButton(if (model.downloading) "Downloading…" else "Download ${model.available}",
                 Modifier.width(220.dp), icon = Icons.Rounded.Download, enabled = !model.downloading, height = 44.dp) { model.download() }
             SecondaryButton(if (shell.busy) "Checking…" else "Check for updates", icon = Icons.Rounded.Refresh, enabled = !shell.busy, height = 44.dp) { model.check() }
         }
         Spacer(Modifier.height(12.dp))
-        Note("Only signed HTTPS updates are accepted. Every download is checked by size and SHA-256 before it can be installed.")
+        Note(if (canAutoInstall) "Only signed HTTPS updates are accepted. Every download is checked by size and SHA-256 before it can be installed."
+            else "Releases are verified against PerRoute's offline Ed25519 signature. Install new macOS releases via the updated PKG or DMG.")
         Spacer(Modifier.height(6.dp))
         Text(model.statusLine, color = if (model.downloading) Cyan else Muted, fontSize = 12.5.sp, lineHeight = 17.sp)
         RollbackNote(shell)
     }
-    ToggleBlock("Update automatically", AutoUpdateDetail, model.auto) { model.changeAuto(it) }
+    if (canAutoInstall) {
+        ToggleBlock("Update automatically", AutoUpdateDetail, model.auto) { model.changeAuto(it) }
+    }
     SettingBlock("Signed update feed") {
         Spacer(Modifier.height(10.dp))
         TextInput(model.feed, { model.changeFeed(it) }, "Official PerRoute releases", height = 46.dp)

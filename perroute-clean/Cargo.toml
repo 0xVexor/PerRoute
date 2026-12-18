@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = [
+    "perroute-core",
+    "perroute-runtime",
+    "perroute-cli",
+]

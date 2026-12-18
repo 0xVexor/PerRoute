@@ -1271,7 +1271,7 @@ namespace PerRouteSetup
             {
                 try
                 {
-                    string key = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PerRoute", "state.bin.key");
+                    string key = Path.Combine(InteractiveLocalAppData(), "PerRoute", "state.bin.key");
                     if (!File.Exists(key)) return;
                     ProcessStartInfo start = new ProcessStartInfo("icacls.exe", "\"" + key + "\" /reset");
                     start.UseShellExecute = false;
@@ -1280,6 +1280,52 @@ namespace PerRouteSetup
                 }
                 catch (Exception) { }
             }
+
+            private static string InteractiveLocalAppData()
+            {
+                string fallback = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                try
+                {
+                    string sid = SessionUserSid();
+                    if (String.IsNullOrEmpty(sid)) return fallback;
+                    using (RegistryKey folderKey = Registry.Users.OpenSubKey(sid + @"\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders"))
+                    {
+                        string local = folderKey == null ? null : folderKey.GetValue("Local AppData") as string;
+                        if (!String.IsNullOrEmpty(local)) return local;
+                    }
+                }
+                catch { }
+                return fallback;
+            }
+
+            private static string SessionUserSid()
+            {
+                try
+                {
+                    int session = Process.GetCurrentProcess().SessionId;
+                    string user = SessionText(session, 5);
+                    if (String.IsNullOrEmpty(user)) return null;
+                    string domain = SessionText(session, 7);
+                    NTAccount account = String.IsNullOrEmpty(domain) ? new NTAccount(user) : new NTAccount(domain, user);
+                    return ((SecurityIdentifier)account.Translate(typeof(SecurityIdentifier))).Value;
+                }
+                catch { return null; }
+            }
+
+            private static string SessionText(int session, int infoClass)
+            {
+                IntPtr buffer;
+                int bytes;
+                if (!WTSQuerySessionInformation(IntPtr.Zero, session, infoClass, out buffer, out bytes)) return null;
+                try { return Marshal.PtrToStringUni(buffer); }
+                finally { WTSFreeMemory(buffer); }
+            }
+
+            [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            private static extern bool WTSQuerySessionInformation(IntPtr server, int session, int infoClass, out IntPtr buffer, out int bytes);
+
+            [DllImport("wtsapi32.dll")]
+            private static extern void WTSFreeMemory(IntPtr memory);
 
             private static void CreateShortcut(string shortcutPath, string executable)
             {

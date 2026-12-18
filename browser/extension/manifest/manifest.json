@@ -11,6 +11,8 @@
     "nativeMessaging",
     "activeTab",
     "privacy",
+    "declarativeNetRequest",
+    "scripting",
     "webRequest",
     "webRequestAuthProvider",
     "alarms",

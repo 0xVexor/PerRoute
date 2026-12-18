@@ -32,7 +32,8 @@ public final class StoreAppIcon {
                 String logo = logoOf(Files.readString(manifest, StandardCharsets.UTF_8), directory.relativize(executable).toString().replace('/', '\\'));
                 return logo == null ? null : bestVariant(directory.resolve(logo.replace('\\', '/')));
             }
-        } catch (IOException | RuntimeException ignored) {
+        } catch (IOException | RuntimeException error) {
+            IssueLog.record("store-app-icon", "Could not resolve Store app icon for " + executable, error);
         }
         return null;
     }
@@ -44,7 +45,7 @@ public final class StoreAppIcon {
             String logo = preferredLogo(application.group(2));
             if (logo == null) continue;
             Matcher executable = EXECUTABLE.matcher(application.group(1));
-            if (executable.find() && executable.group(2).replace('/', '\\').equalsIgnoreCase(relativeExecutable)) return logo;
+            if (executable.find() && executable.group(2).replace('\\', '/').equalsIgnoreCase(relativeExecutable.replace('\\', '/'))) return logo;
             if (fallback == null) fallback = logo;
         }
         return fallback;

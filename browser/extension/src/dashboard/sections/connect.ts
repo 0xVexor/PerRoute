@@ -231,14 +231,17 @@ export const connectSection: Section = {
 
     const protectCard = region(h('section', { class: 'card' }), () => {
       const s = ctx.app?.settings;
-      const line = (title: string, text: string, key: 'killSwitch' | 'autoFailover' | 'webrtcProtection') => settingLine(title, text, toggle(!!s?.[key], (v) => saveSettings({ [key]: v }), title, !s));
+      const line = (title: string, text: string, key: 'killSwitch' | 'autoFailover' | 'webrtcProtection' | 'locationShield') =>
+        settingLine(title, text, toggle(key === 'locationShield' ? s?.locationShield !== false : !!s?.[key], (v) => saveSettings({ [key]: v }), title, !s));
+      const shieldInfo = ctx.app?.shield ? ` Active timezone: ${ctx.app.shield.timezone} (${ctx.app.shield.locale}).` : '';
       return [
         h('h3', { text: 'Protection' }),
         line('Kill switch', 'If the tunnel drops, sites that use it stay offline instead of opening directly.', 'killSwitch'),
         line('Automatic failover', 'Move to a working server when the current one stops responding.', 'autoFailover'),
         line('WebRTC protection', 'Stop WebRTC from revealing your real address while connected.', 'webrtcProtection'),
+        line('Location & timezone shield', `Matches browser timezone & language to the exit server and blocks geolocation & DNS prefetch leaks.${shieldInfo}`, 'locationShield'),
       ];
-    }, () => [ctx.app?.settings?.killSwitch, ctx.app?.settings?.autoFailover, ctx.app?.settings?.webrtcProtection, !!ctx.app?.settings]);
+    }, () => [ctx.app?.settings?.killSwitch, ctx.app?.settings?.autoFailover, ctx.app?.settings?.webrtcProtection, ctx.app?.settings?.locationShield, ctx.app?.shield?.timezone, !!ctx.app?.settings]);
 
     const localCard = region(h('section', { class: 'card stack' }), () => {
       const jb = ctx.app?.status?.jetbrains;

@@ -6,7 +6,7 @@ import type { AppState, SwPush, UiMessage } from '../shared/app-state';
 import { outcomeFor, portOfUrl, siteRuleFor } from '../shared/rules-eval';
 import { hostOfUrl, siteOf } from '../shared/site';
 import { subscriptionHealth } from '../shared/view';
-import { chromeProxy, chromeWebRtc, localStore, sessionStore } from './chrome-adapters';
+import { chromePrivacyShield, chromeProxy, chromeWebRtc, localStore, sessionStore } from './chrome-adapters';
 import { Controller, TRIAL_ALARM } from './controller';
 import { Inspector } from './inspector';
 
@@ -95,6 +95,7 @@ const controller = new Controller({
   lastError: () => chrome.runtime.lastError?.message,
   proxy: chromeProxy,
   webrtc: chromeWebRtc,
+  privacy: chromePrivacyShield,
   session: sessionStore,
   local: localStore,
   broadcast: (state: AppState) => {

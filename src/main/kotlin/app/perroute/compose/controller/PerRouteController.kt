@@ -42,7 +42,6 @@ import java.nio.file.Path
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -258,8 +257,6 @@ class PerRouteController @JvmOverloads constructor(
     @Volatile private var resourceMonitor: Thread? = null
     @Volatile private var downloadedUpdateVersion: String? = null
     @Volatile private var updateChecker: Thread? = null
-    @Volatile private var latencyCache = emptyMap<String, Long>()
-    @Volatile private var speedCache = emptyMap<String, Long>()
     @Volatile private var activeRoutes = emptyList<ActiveRoute>()
     @Volatile private var routeChecks = emptyMap<String, RouteCheck>()
     @Volatile private var dnsObservation: DnsObservation? = null
@@ -271,18 +268,50 @@ class PerRouteController @JvmOverloads constructor(
 
     private val quality by lazy { QualityService(AppDirectories.dataDirectory().resolve("quality-history.json")) }
     private val autoRouting by lazy { AutoRouting(quality) }
+    private val serverCatalogContext = object : ServerCatalog.Context {
+        override fun save() = this@PerRouteController.save()
+        override fun log(text: String) = this@PerRouteController.log(text)
+        override fun message(error: Throwable): String = PerRouteController.message(error)
+        override fun editLock(target: String): ActionResult? = this@PerRouteController.editLock(target)
+        override fun sourceLabel(source: String): String = PerRouteController.sourceLabel(source)
+        override fun subscriptions(): List<String> = this@PerRouteController.subscriptions()
+        override fun serversOf(url: String): List<ProxyNode> = this@PerRouteController.serversOf(url)
+        override fun storeSubscription(result: ParseResult, url: String) = this@PerRouteController.storeSubscription(result, url)
+        override fun recordSubscription(url: String, fetched: SubscriptionService.Fetched, previous: List<ProxyNode>) =
+            this@PerRouteController.recordSubscription(url, fetched, previous)
+        override fun recordSubscriptionFailure(url: String, error: String) =
+            this@PerRouteController.recordSubscriptionFailure(url, error)
+    }
+    private val serverCatalog by lazy {
+        ServerCatalog(
+            state = state,
+            latencyProbe = { latencyProbe },
+            realTunnelProbe = { realTunnelProbe },
+            subscriptionService = { subscriptionService },
+            qrImport = { qrImport },
+            quality = { quality },
+            context = serverCatalogContext
+        )
+    }
     private val inspector = ConnectionInspector()
     private val recovery = RouteRecoveryManager(probe = ::probeRoute, onResult = ::onRouteResult, policy = recoveryPolicy)
     @Volatile private var runningConfig: String? = null
     @Volatile private var runningPrepared: PreparedConnection? = null
     @Volatile private var gatewayActive = false
     private val autoLoopGeneration = AtomicLong()
+    private val desktopShieldGeneration = AtomicLong()
     private val failoverIntervalMillis = recoveryPolicy.backoffMaxMillis() * 2
 
     fun capabilities() = backend.capabilities()
     fun explorerMenuSupported() = backend.supportsExplorerMenu()
     fun lanBridgeSupported() = backend.supportsLanBridge()
+    fun localNetworksSupported() = backend.supportsLocalNetworks()
+    fun healthReportsSupported() = capabilities().networkRecovery() || backend.supportsHealthReports()
+    fun recoveryScreenSupported() = capabilities().networkRecovery() || backend.supportsRecoveryScreen()
+    fun updateCheckSupported() = capabilities().updates() || backend.supportsUpdateCheck()
+    fun resourceSavingSupported() = capabilities().networkRecovery() || backend.supportsResourceSaving()
     fun workspacesSupported() = backend.supportsWorkspaces()
+    fun desktopEnvironmentShieldSupported() = backend.supportsDesktopEnvironmentShield()
     fun recipeImportSupported() = backend.supportsRecipeImport()
     fun gatewayRequired() = backend.requiresPerAppGateway()
 
@@ -291,6 +320,10 @@ class PerRouteController @JvmOverloads constructor(
     }
     private fun restorePerAppIfSupported() { if (capabilities().perApp()) backend.restorePerApp() }
     private fun stopSidecarIfSupported() { if (capabilities().perApp()) backend.stopPerAppSidecar() }
+    private fun restoreDesktopShieldIfSupported() {
+        desktopShieldGeneration.incrementAndGet()
+        if (backend.supportsDesktopEnvironmentShield()) backend.restoreDesktopShield()
+    }
 
     init {
         if (capabilities().supports(ConnectionMode.SYSTEM_PROXY) && state.connectionMode() == ConnectionMode.TUN_COMPATIBILITY) {
@@ -299,7 +332,7 @@ class PerRouteController @JvmOverloads constructor(
         }
         if (deduplicateNodes()) save()
         initializeVersionThreeDefaults()
-        runCatching { backend.prepareConnection(); restoreSystemProxyIfSupported() }
+        runCatching { backend.prepareConnection(); restoreSystemProxyIfSupported(); restoreDesktopShieldIfSupported() }
             .onFailure { log("Could not restore stale platform routing: ${message(it)}") }
         backend.addLogListener(Consumer { line -> log(line) })
         backend.addLogListener(Consumer { line -> if (connectionReady) inspector.onLogLine(line, System.currentTimeMillis()) })
@@ -337,6 +370,16 @@ class PerRouteController @JvmOverloads constructor(
                                 }
                             }
                         }
+                        if (backend.supportsDesktopEnvironmentShield()) {
+                            Thread.ofVirtual().name("perroute-desktop-shield-cleanup").start {
+                                synchronized(this@PerRouteController) {
+                                    if (!closing && phase == ConnectionPhase.DISCONNECTED && !backend.isRunning()) {
+                                        runCatching { restoreDesktopShieldIfSupported() }
+                                            .onFailure { log("Desktop shield recovery is pending: ${message(it)}") }
+                                    }
+                                }
+                            }
+                        }
                         log("The connection core stopped.")
                         stateListeners.forEach { it(false) }
                         scheduleReconnect()
@@ -344,8 +387,8 @@ class PerRouteController @JvmOverloads constructor(
                 }
             }
         })
-        if (capabilities().networkRecovery()) {
-        app.perroute.netstate.NetworkStateKeys.setPerRouteServer(app.perroute.service.WindowsSystemProxyManager.perRouteProxyServer())
+        if (recoveryScreenSupported()) {
+            app.perroute.netstate.NetworkStateKeys.setPerRouteServer(app.perroute.service.WindowsSystemProxyManager.perRouteProxyServer())
         }
         startNetworkMonitor()
         startQualityMeasurements()
@@ -362,6 +405,8 @@ class PerRouteController @JvmOverloads constructor(
                     if (capabilities().perApp()) runCatching { backend.stop() }
                     runCatching { restoreSystemProxyIfSupported() }
                         .onFailure { log("Shutdown proxy recovery is pending: ${message(it)}") }
+                    runCatching { restoreDesktopShieldIfSupported() }
+                        .onFailure { log("Shutdown desktop shield recovery is pending: ${message(it)}") }
                     if (!capabilities().perApp()) runCatching { backend.stop() }
                     runCatching { if (!killSwitch()) stopSidecarIfSupported() }
                     runCatching { Files.deleteIfExists(sessionMarker) }
@@ -379,8 +424,10 @@ class PerRouteController @JvmOverloads constructor(
         Thread.ofVirtual().name("perroute-crash-recovery").start {
             if (capabilities().networkRecovery()) runCatching { backend.stopOrphan() }
             synchronized(this@PerRouteController) {
-                if (unclean && !killSwitch() && phase == ConnectionPhase.DISCONNECTED && !backend.isRunning())
+                if (unclean && !killSwitch() && phase == ConnectionPhase.DISCONNECTED && !backend.isRunning()) {
                     runCatching { restorePerAppIfSupported() }
+                    runCatching { restoreDesktopShieldIfSupported() }
+                }
             }
         }
     }
@@ -446,6 +493,52 @@ class PerRouteController @JvmOverloads constructor(
             else "New versions are only shown; download them here when you want.")
     }
 
+    fun autoDesktopShield(): Boolean = preferences.getBoolean(PREF_AUTO_DESKTOP_SHIELD, true)
+    fun setAutoDesktopShield(value: Boolean): ActionResult {
+        preferences.putBoolean(PREF_AUTO_DESKTOP_SHIELD, value)
+        if (!value) {
+            desktopShieldGeneration.incrementAndGet()
+            if (backend.supportsDesktopEnvironmentShield()) {
+                Thread.ofVirtual().name("perroute-desktop-shield-off").start {
+                    runCatching { restoreDesktopShieldIfSupported() }
+                        .onFailure { log("Could not restore desktop environment shield: ${message(it)}") }
+                }
+            }
+            return ActionResult(true, "Automatic desktop timezone & CLI proxy shield turned off.")
+        }
+        if (isConnected()) syncDesktopShieldAsync()
+        return ActionResult(true, "Automatic desktop & CLI shield enabled: Connect syncs timezone & CLI proxy automatically.")
+    }
+
+    private fun syncDesktopShieldAsync() {
+        if (!backend.supportsDesktopEnvironmentShield()) return
+        val generation = desktopShieldGeneration.incrementAndGet()
+        if (!autoDesktopShield()) return
+        val mode = activeMode ?: state.connectionMode()
+        val apps = runningPrepared?.applications ?: applications()
+        val routeCli = shouldRouteCliThroughLoopback(mode, apps)
+        Thread.ofVirtual().name("perroute-desktop-shield").start {
+            val geo = exitGeoProfile()
+            synchronized(this@PerRouteController) {
+                if (closing || phase != ConnectionPhase.CONNECTED || !backend.isRunning()
+                    || !autoDesktopShield() || desktopShieldGeneration.get() != generation) return@start
+                runCatching { backend.applyDesktopShield(geo, routeCli) }
+                    .onSuccess {
+                        log("Desktop & CLI shield active (TZ=${geo.timezone()}, CLI proxy=${if (routeCli) "on" else "per-app only"}).")
+                    }
+                    .onFailure { error ->
+                        log("Could not apply desktop & CLI shield: ${message(error)}")
+                    }
+            }
+        }
+    }
+
+    private fun shouldRouteCliThroughLoopback(mode: ConnectionMode, apps: List<String>): Boolean = when (mode) {
+        ConnectionMode.SYSTEM_PROXY, ConnectionMode.BROWSER_PROXY -> true
+        ConnectionMode.TUN_COMPATIBILITY -> false
+        ConnectionMode.NATIVE_PER_APP -> AppProxyLauncher.containsCliOrEditorApplication(apps)
+    }
+
     fun updateReadyVersion(): String? = downloadedUpdateVersion?.takeIf { downloadedUpdatePath() != null }
 
     fun checkForUpdateInBackground() {
@@ -456,8 +549,10 @@ class PerRouteController @JvmOverloads constructor(
                 val version = availableUpdateVersion()
                 if (result.ok && version != null && version != downloadedUpdateVersion) {
                     log(result.message)
-                    if (autoUpdate() && updateDownloadAllowed()) downloadAvailableUpdateInBackground()
-                    else if (autoUpdate()) log("The update downloads once you are off the metered network.")
+                    if (capabilities().updates()) {
+                        if (autoUpdate() && updateDownloadAllowed()) downloadAvailableUpdateInBackground()
+                        else if (autoUpdate()) log("The update downloads once you are off the metered network.")
+                    }
                 }
                 try { Thread.sleep(UPDATE_CHECK_INTERVAL_MILLIS) } catch (_: InterruptedException) { return@start }
             }
@@ -465,7 +560,7 @@ class PerRouteController @JvmOverloads constructor(
     }
 
     fun checkForUpdate(): ActionResult {
-        if (!capabilities().updates()) return ActionResult(false, "Automatic updates are unavailable on this platform.")
+        if (!updateCheckSupported()) return ActionResult(false, "Automatic updates are unavailable on this platform.")
         val feed = effectiveUpdateFeed()
         return try {
             val update = backend.checkForUpdate(feed)
@@ -837,8 +932,8 @@ class PerRouteController @JvmOverloads constructor(
 
     private fun currentStorePaths(apps: List<String>): List<String> {
         if (apps.none(app.perroute.service.StoreAppPaths::stale)) return apps
-        runCatching { installedApplications() }
-        runCatching { runningApplications() }
+        runCatching { installedApplications(forceRefresh = true) }
+        runCatching { runningApplications(forceRefresh = true) }
         return apps.map { path ->
             val current = app.perroute.service.StoreAppPaths.current(path)
             if (current != path) log("${displayName(path)} was updated by the Microsoft Store; routing its installed version.")
@@ -910,7 +1005,29 @@ class PerRouteController @JvmOverloads constructor(
 
     @Synchronized
     fun restoreNetwork(): ActionResult {
-        if (!capabilities().networkRecovery()) return ActionResult(false, "This recovery tool is Windows-only. macOS restores its owned settings automatically on Disconnect.")
+        if (!recoveryScreenSupported()) return ActionResult(false, "This recovery tool is Windows-only. macOS restores its owned settings automatically on Disconnect.")
+        if (!capabilities().networkRecovery()) {
+            if (isConnected() || phase != ConnectionPhase.DISCONNECTED) {
+                return ActionResult(false, "Disconnect first before restoring leftover settings.")
+            }
+            takeNetworkSnapshot(app.perroute.netstate.NetworkSnapshot.Reason.BEFORE_RESTORE)
+            val failure = runCatching {
+                val recovery = backend as? app.perroute.backend.api.StartupRecovery
+                if (recovery != null) recovery.recover()
+                else {
+                    restoreSystemProxyIfSupported()
+                    restoreDesktopShieldIfSupported()
+                }
+                Files.deleteIfExists(sessionMarker)
+            }.exceptionOrNull()
+            snapshotLater(app.perroute.netstate.NetworkSnapshot.Reason.AFTER_DISCONNECT, 500)
+            return if (failure == null) {
+                log("Restored owned macOS proxy, desktop shield and stale session state.")
+                ActionResult(true, "Restored. PerRoute's leftovers were removed.")
+            } else {
+                ActionResult(false, "Restore could not finish: ${message(failure)}")
+            }
+        }
         val plan = networkRestorePlan()
         plan.blocked()?.let { return ActionResult(false, it) }
         if (!plan.needed()) return ActionResult(true, "Nothing to restore: PerRoute has left nothing behind.")
@@ -1060,12 +1177,54 @@ class PerRouteController @JvmOverloads constructor(
         val profile = workspaceProfile(workspace)
         return try {
             Files.createDirectories(profile)
-            val browser = backend.startProgram(app.perroute.workspace.WorkspaceBrowsers.command(workspace.browserPath, profile, workspacePort(workspace)))
+            val port = workspacePort(workspace)
+            val exitGeo = resolveExitGeo(port, workspaceNode(workspace)?.key())
+            val shield = runCatching {
+                app.perroute.workspace.WorkspaceShieldExtension.prepare(profile, exitGeo)
+            }.getOrNull()
+            val browser = backend.startProgram(
+                app.perroute.workspace.WorkspaceBrowsers.command(workspace.browserPath, profile, port, shield, exitGeo.locale()),
+                mapOf("TZ" to exitGeo.timezone())
+            )
             runningWorkspaces[id]?.browser = browser
             watchWorkspace(id, browser)
             ActionResult(true, "${workspace.name} opened on ${workspaceNode(workspace)?.let { cleanName(it.name()) }}.")
         } catch (error: Throwable) {
             ActionResult(false, "The browser could not be started: ${message(error)}")
+        }
+    }
+
+    fun exitGeoProfile(): app.perroute.service.GeoLocationMapper.Profile {
+        val mainRoute = activeRoutes.firstOrNull { it.main }
+        return resolveExitGeo(AppProxyLauncher.SOCKS_PORT, mainRoute?.id)
+    }
+
+    private fun resolveExitGeo(socksPort: Int, routeKey: String?): app.perroute.service.GeoLocationMapper.Profile {
+        val checkedCountry = routeKey?.let { routeChecks[it]?.country }?.takeUnless { it.isBlank() }
+        if (checkedCountry != null) return app.perroute.service.GeoLocationMapper.resolve(checkedCountry, null)
+        return runCatching {
+            app.perroute.backend.core.NetworkDiagnostics().lookupExitGeo(socksPort).profile()
+        }.getOrDefault(app.perroute.service.GeoLocationMapper.DEFAULT)
+    }
+
+    fun shellProxyCommand(): String {
+        val isWindows = System.getProperty("os.name", "").lowercase(Locale.ROOT).contains("win")
+        val geo = if (isConnected()) exitGeoProfile() else app.perroute.service.GeoLocationMapper.DEFAULT
+        return AppProxyLauncher.shellEnvironmentCommand(geo, isWindows)
+    }
+
+    fun launchApplicationShielded(rawPath: String): ActionResult {
+        if (!isConnected()) return ActionResult(false, "Connect before launching an app with the location shield.")
+        val executable = runCatching { backend.selectApplication(rawPath) }.getOrNull()?.let { ApplicationIdentity.path(it) } ?: rawPath
+        return try {
+            val geo = exitGeoProfile()
+            val plan = AppProxyLauncher().plan(executable, geo)
+            backend.startProgram(plan.command(), plan.environment())
+            val name = displayName(rawPath)
+            log("Launched $name with proxy and location shield (TZ=${geo.timezone()}).")
+            ActionResult(true, "$name started with proxy and timezone ${geo.timezone()}.")
+        } catch (error: Throwable) {
+            ActionResult(false, "Could not launch ${displayName(rawPath)}: ${message(error)}")
         }
     }
 
@@ -1315,7 +1474,7 @@ class PerRouteController @JvmOverloads constructor(
     }
 
     fun bridgeFirewallReady(): Boolean = runCatching {
-        backend.bridgeFirewallReady(AppDirectories.coreDirectory().resolve("xray.exe"), BRIDGE_PORT_BASE, BRIDGE_PORT_BASE + app.perroute.bridge.BridgeDevice.SLOTS - 1)
+        backend.bridgeFirewallReady(app.perroute.service.XrayRuntime.current().executable(), BRIDGE_PORT_BASE, BRIDGE_PORT_BASE + app.perroute.bridge.BridgeDevice.SLOTS - 1)
     }.getOrDefault(false)
 
     @Synchronized
@@ -1331,8 +1490,8 @@ class PerRouteController @JvmOverloads constructor(
         if (!bridgeFirewallReady()) {
             if (!allowFirewall) return ActionResult(false, BRIDGE_NEEDS_FIREWALL)
             try {
-                backend.allowBridgeFirewall(AppDirectories.coreDirectory().resolve("xray.exe"), BRIDGE_PORT_BASE, BRIDGE_PORT_BASE + app.perroute.bridge.BridgeDevice.SLOTS - 1)
-                log("LAN Bridge: Windows Firewall now lets devices on private networks reach the sharing ports.")
+                backend.allowBridgeFirewall(app.perroute.service.XrayRuntime.current().executable(), BRIDGE_PORT_BASE, BRIDGE_PORT_BASE + app.perroute.bridge.BridgeDevice.SLOTS - 1)
+                log("LAN Bridge: network access enabled for the sharing ports.")
             } catch (error: Throwable) { return ActionResult(false, message(error)) }
         }
         runningBridge?.let { runCatching { it.tunnel.close() } }
@@ -1465,7 +1624,7 @@ class PerRouteController @JvmOverloads constructor(
                 val key = roleServers[entry.role()] ?: return ActionResult(false, "Choose a server for ${recipe.roles().firstOrNull { it.id() == entry.role() }?.label() ?: entry.role()}.")
                 if (nodes().none { it.key() == key }) return ActionResult(false, "One of the chosen servers no longer exists.")
             }
-            if (!Files.isRegularFile(Path.of(appPaths[entry.executable()]!!))) return ActionResult(false, "${entry.executable()} was not found at the chosen place.")
+            if (!Files.exists(Path.of(ApplicationIdentity.path(appPaths[entry.executable()]!!)))) return ActionResult(false, "${entry.executable()} was not found at the chosen place.")
         }
         val before = synchronized(state) { store.serialize(state) }
         try { AppStateStore(recipeSnapshotFile).write(withPreferences(before, preferenceSnapshot())) }
@@ -2053,8 +2212,7 @@ class PerRouteController @JvmOverloads constructor(
 
     private fun afterStateReplaced() {
         val live = nodes().mapTo(hashSetOf()) { it.key() }
-        latencyCache = latencyCache.filterKeys { it in live }
-        speedCache = speedCache.filterKeys { it in live }
+        serverCatalog.retainLive(live)
         quality.retain(live)
         runCatching { gamingResults.retain(live) }
         autoRouting.clear()
@@ -2160,8 +2318,7 @@ class PerRouteController @JvmOverloads constructor(
         runCatching { stopBridge(); bridgeStore.clear(); bridgeActivity.clear() }
         localNetworkCache = emptyList()
         localNetworkCacheAt = 0L
-        latencyCache = emptyMap()
-        speedCache = emptyMap()
+        serverCatalog.clearCaches()
         dnsObservation = null
         availableUpdate = null
         updateDownloadMessage = ""
@@ -2434,67 +2591,15 @@ class PerRouteController @JvmOverloads constructor(
         return ActionResult(true, "Subscription removed with $removedNodes servers.")
     }
 
-    fun cachedLatencies(): Map<String, Long> = latencyCache
+    fun cachedLatencies(): Map<String, Long> = serverCatalog.cachedLatencies()
 
-    private fun rememberLatencies(measured: Map<String, Long>) {
-        val live = synchronized(state) { state.nodes().mapTo(hashSetOf()) { it.key() } }
-        latencyCache = (latencyCache + measured).filterKeys { it in live }
-        speedCache = speedCache.filterKeys { it in live }
-    }
+    fun pingServers(targets: List<ProxyNode>): Map<String, Long> = serverCatalog.pingServers(targets)
 
-    fun pingServers(targets: List<ProxyNode>): Map<String, Long> =
-        measureEndpoints(targets).also { measured ->
-            rememberLatencies(measured)
-            measured.forEach { (key, value) -> quality.recordReachability(key, value) }
-        }
+    fun realTestServers(targets: List<ProxyNode>): Map<String, Long> = serverCatalog.realTestServers(targets)
 
-    private fun measureEndpoints(targets: List<ProxyNode>): Map<String, Long> {
-        if (targets.isEmpty()) return emptyMap()
-        val executor = Executors.newVirtualThreadPerTaskExecutor()
-        return try {
-            val tasks = targets.map { node ->
-                Callable {
-                    val result = latencyProbe.probe(node)
-                    node.key() to if (result.reachable()) result.milliseconds() else -1L
-                }
-            }
-            val futures = executor.invokeAll(tasks, 3, TimeUnit.SECONDS)
-            targets.indices.associate { index ->
-                val value = runCatching {
-                    if (futures[index].isCancelled) -1L else futures[index].get().second
-                }.getOrDefault(-1L)
-                targets[index].key() to value
-            }
-        } finally {
-            executor.shutdownNow()
-        }
-    }
+    fun cachedSpeeds(): Map<String, Long> = serverCatalog.cachedSpeeds()
 
-    fun realTestServers(targets: List<ProxyNode>): Map<String, Long> {
-        if (targets.isEmpty()) return emptyMap()
-        val executor = Executors.newFixedThreadPool(minOf(3, targets.size), Thread.ofVirtual().factory())
-        return try {
-            val futures = targets.associateWith { node -> executor.submit<Long> {
-                val result = realTunnelProbe.probe(node)
-                if (result.reachable()) result.milliseconds() else -1L
-            } }
-            futures.mapValues { (_, future) -> runCatching { future.get(35, TimeUnit.SECONDS) }.getOrDefault(-1L) }
-                .mapKeys { it.key.key() }.also { measured ->
-                    rememberLatencies(measured)
-                    measured.forEach { (key, value) -> quality.recordTunnel(key, value >= 0, value, if (value >= 0) "" else "Real tunnel test failed") }
-                }
-        } finally { executor.shutdownNow() }
-    }
-
-    fun cachedSpeeds(): Map<String, Long> = speedCache
-
-    fun speedTestServer(node: ProxyNode): Long {
-        val result = realTunnelProbe.speed(node)
-        if (!result.success()) log("Speed test failed for ${cleanName(node.name())}: ${result.detail()}")
-        val speed = if (result.success()) result.bytesPerSecond() else -1L
-        speedCache = speedCache + (node.key() to speed)
-        return speed
-    }
+    fun speedTestServer(node: ProxyNode): Long = serverCatalog.speedTestServer(node)
 
     private fun setRouteCheck(key: String, check: RouteCheck) {
         synchronized(routeCheckLock) { routeChecks = routeChecks + (key to check) }
@@ -2615,92 +2720,24 @@ class PerRouteController @JvmOverloads constructor(
         return switchNode(fastest.first.key())
     }
 
-    private fun fastestNode(excludeKey: String? = null): Pair<ProxyNode, Long>? {
-        val candidates = nodes().filter { excludeKey == null || it.key() != excludeKey }
-        if (candidates.isEmpty()) return null
-        val tcp = pingServers(candidates)
-        val finalists = candidates.filter { (tcp[it.key()] ?: -1L) >= 0L }
-            .sortedBy { tcp[it.key()] ?: Long.MAX_VALUE }.take(8)
-        val latencies = realTestServers(finalists)
-        return finalists.mapNotNull { node ->
-            latencies[node.key()]?.takeIf { it >= 0L }?.let { node to it }
-        }.minByOrNull { it.second }
-    }
+    private fun fastestNode(excludeKey: String? = null): Pair<ProxyNode, Long>? =
+        serverCatalog.fastestNode(excludeKey)
 
-    fun pasteLinks(content: String): ActionResult {
-        if (content.isBlank()) return ActionResult(false, "Paste one or more share links.")
-        return try {
-            val result = subscriptionService.parsePasted(content)
-            merge(result, MANUAL_SOURCE, replaceSource = false)
-            save()
-            parseMessage(result)
-        } catch (e: Throwable) {
-            ActionResult(false, message(e))
-        }
-    }
+    fun pasteLinks(content: String): ActionResult = serverCatalog.pasteLinks(content)
 
-    private fun preview(result: ParseResult, source: String, replaceSource: Boolean,
-                        fetched: app.perroute.service.SubscriptionService.Fetched? = null): ImportOutcome {
-        if (result.nodes().isEmpty()) {
-            return ImportOutcome(error = listOfNotNull("No valid servers were found.", result.warnings().firstOrNull()).joinToString(" "))
-        }
-        return synchronized(state) {
-            val replaced = if (replaceSource) state.nodeSources().filterValues { it.equals(source, ignoreCase = true) }.keys else emptySet()
-            val kept = state.nodes().filter { it.key() !in replaced }.mapTo(hashSetOf()) { it.identity() }
-            val previous = state.nodes().filter { it.key() in replaced }.mapTo(hashSetOf()) { it.identity() }
-            val seen = hashSetOf<String>()
-            val candidates = result.nodes().filter { seen.add(it.identity()) }
-                .map { ImportCandidate(it, it.identity() in kept || it.identity() in previous) }
-            val incoming = candidates.mapTo(hashSetOf()) { it.node.identity() }
-            ImportOutcome(ImportPreview(source, replaceSource, result, candidates, previous.count { it !in incoming }, fetched))
-        }
-    }
+    fun previewSubscription(url: String): ImportOutcome = serverCatalog.previewSubscription(url)
 
-    fun previewSubscription(url: String): ImportOutcome {
-        if (url.isBlank()) return ImportOutcome(error = "Enter a subscription URL.")
-        return try {
-            val fetched = subscriptionService.fetchDetailed(url.trim())
-            preview(fetched.result(), url.trim(), replaceSource = true, fetched)
-        } catch (error: Throwable) {
-            if (subscriptions().any { it.equals(url.trim(), ignoreCase = true) }) recordSubscriptionFailure(url.trim(), message(error))
-            ImportOutcome(error = message(error))
-        }
-    }
+    fun previewPasted(content: String): ImportOutcome = serverCatalog.previewPasted(content)
 
-    fun previewPasted(content: String): ImportOutcome {
-        if (content.isBlank()) return ImportOutcome(error = "Paste one or more share links.")
-        return try { preview(subscriptionService.parsePasted(content), MANUAL_SOURCE, replaceSource = false) }
-        catch (error: Throwable) { ImportOutcome(error = message(error)) }
-    }
+    fun previewQrImage(path: Path): ImportOutcome = serverCatalog.previewQrImage(path)
+    fun previewQrClipboard(): ImportOutcome = serverCatalog.previewQrClipboard()
+    fun previewQrCamera(): ImportOutcome = serverCatalog.previewQrCamera()
 
-    fun previewQrImage(path: Path): ImportOutcome = try { previewPasted(qrImport.decode(path)) }
-    catch (error: Throwable) { ImportOutcome(error = message(error)) }
-    fun previewQrClipboard(): ImportOutcome = try { previewPasted(qrImport.decodeClipboard()) }
-    catch (error: Throwable) { ImportOutcome(error = message(error)) }
-    fun previewQrCamera(): ImportOutcome = try { previewPasted(qrImport.decodeCamera()) }
-    catch (error: Throwable) { ImportOutcome(error = message(error)) }
+    fun commitImport(preview: ImportPreview): ActionResult = serverCatalog.commitImport(preview)
 
-    fun commitImport(preview: ImportPreview): ActionResult {
-        if (preview.replaceSource) editLock("subscriptions")?.let { return it }
-        return try {
-            if (preview.replaceSource) {
-                val previous = serversOf(preview.source)
-                storeSubscription(preview.result, preview.source)
-                preview.fetched?.let { recordSubscription(preview.source, it, previous) }
-            }
-            else { merge(preview.result, preview.source, replaceSource = false); save() }
-            parseMessage(preview.result)
-        } catch (error: Throwable) {
-            ActionResult(false, message(error))
-        }
-    }
-
-    fun importQrImage(path: Path): ActionResult = try { pasteLinks(qrImport.decode(path)) }
-    catch (error: Throwable) { ActionResult(false, message(error)) }
-    fun importQrClipboard(): ActionResult = try { pasteLinks(qrImport.decodeClipboard()) }
-    catch (error: Throwable) { ActionResult(false, message(error)) }
-    fun importQrCamera(): ActionResult = try { pasteLinks(qrImport.decodeCamera()) }
-    catch (error: Throwable) { ActionResult(false, message(error)) }
+    fun importQrImage(path: Path): ActionResult = serverCatalog.importQrImage(path)
+    fun importQrClipboard(): ActionResult = serverCatalog.importQrClipboard()
+    fun importQrCamera(): ActionResult = serverCatalog.importQrCamera()
 
     fun rules(): List<RouteRule> = synchronized(state) { state.routeRules().toList() }
 
@@ -2808,80 +2845,12 @@ class PerRouteController @JvmOverloads constructor(
     fun isNodeHidden(key: String): Boolean = synchronized(state) { key in state.hiddenNodeKeys() }
     fun setNodeHidden(key: String, hidden: Boolean) { synchronized(state) { if (hidden) state.hiddenNodeKeys().add(key) else state.hiddenNodeKeys().remove(key) }; save() }
 
-    private fun parseMessage(result: ParseResult): ActionResult {
-        result.warnings().forEach { log("Warning: $it") }
-        val count = result.nodes().size
-        if (count == 0) return ActionResult(false, listOfNotNull("No valid servers were found.", result.warnings().firstOrNull()).joinToString(" "))
-        log("$count servers were added or updated.")
-        return ActionResult(true, "$count servers are ready.")
-    }
+    private fun parseMessage(result: ParseResult): ActionResult = serverCatalog.parseMessage(result)
 
-    private fun merge(result: ParseResult, source: String, replaceSource: Boolean) {
-        synchronized(state) {
-            var incoming = result.nodes()
-            var staleKeys = emptySet<String>()
-            if (replaceSource) {
-                staleKeys = state.nodeSources().filterValues { it.equals(source, ignoreCase = true) }.keys.toSet()
-                val previousKeys = state.nodes().filter { it.key() in staleKeys }.associate { it.identity() to it.key() }
-                incoming = incoming.map { node ->
-                    val previous = previousKeys[node.identity()]
-                    if (previous == null || previous == node.key()) node
-                    else ProxyNode(previous, node.name(), node.protocol(), node.address(), node.port(),
-                        node.credential(), node.options(), node.sourceLink())
-                }
-                state.nodes().removeIf { it.key() in staleKeys }
-                staleKeys.forEach { state.nodeSources().remove(it) }
-            }
-            val merged = linkedMapOf<String, ProxyNode>()
-            state.nodes().forEach { merged.putIfAbsent(it.identity(), it) }
-            incoming.forEach { node ->
-                if (!merged.containsKey(node.identity())) {
-                    merged[node.identity()] = node
-                    state.nodeSources()[node.key()] = source
-                }
-            }
-            state.nodes().clear()
-            state.nodes().addAll(merged.values)
-            val liveKeys = state.nodes().mapTo(hashSetOf()) { it.key() }
-            state.nodeSources().keys.removeIf { it !in liveKeys }
-            staleKeys.filter { it !in liveKeys }.forEach { key ->
-                state.favoriteNodeKeys().remove(key)
-                state.hiddenNodeKeys().remove(key)
-                state.nodeTags().remove(key)
-            }
-            if (state.selectedNodeKey().isBlank() || state.nodes().none { it.key() == state.selectedNodeKey() }) {
-                state.setSelectedNodeKey(state.nodes().firstOrNull()?.key() ?: "")
-            }
-            val dropped = state.appRoutes().values.filter { it in staleKeys && it !in liveKeys }.distinct()
-            if (dropped.isNotEmpty()) {
-                log("${dropped.size} assigned ${if (dropped.size == 1) "server is" else "servers are"} no longer in ${sourceLabel(source)}. " +
-                    "The affected apps keep their assignment until you choose a replacement in Apps.")
-            }
-        }
-    }
+    private fun merge(result: ParseResult, source: String, replaceSource: Boolean) =
+        serverCatalog.merge(result, source, replaceSource)
 
-    private fun deduplicateNodes(): Boolean = synchronized(state) {
-        val unique = linkedMapOf<String, ProxyNode>()
-        val replacements = mutableMapOf<String, String>()
-        state.nodes().forEach { node ->
-            val kept = unique.putIfAbsent(node.identity(), node)
-            if (kept != null) replacements[node.key()] = kept.key()
-        }
-        if (replacements.isEmpty()) return@synchronized false
-        state.nodes().clear()
-        state.nodes().addAll(unique.values)
-        replacements.forEach { (removed, kept) ->
-            state.nodeSources().remove(removed)
-            if (state.favoriteNodeKeys().remove(removed)) state.favoriteNodeKeys().add(kept)
-            if (state.hiddenNodeKeys().remove(removed)) state.hiddenNodeKeys().add(kept)
-            state.nodeTags().remove(removed)?.let { tag -> state.nodeTags().putIfAbsent(kept, tag) }
-            state.appRouteLabels().remove(removed)?.let { label -> state.appRouteLabels().putIfAbsent(kept, label) }
-        }
-        state.appRoutes().replaceAll { _, key -> replacements[key] ?: key }
-        state.autoSelections().replaceAll { _, selection -> replacements[selection.nodeKey()]?.let { AutoSelection(it, selection.changedAt()) } ?: selection }
-        replacements[state.selectedNodeKey()]?.let(state::setSelectedNodeKey)
-        true
-    }
+    private fun deduplicateNodes(): Boolean = serverCatalog.deduplicateNodes()
 
     fun installCore(progress: (String) -> Unit): ActionResult = try {
         check(capabilities().coreInstallation()) { "Core installation is unavailable in this preview; supply a matching Darwin engine." }
@@ -3014,6 +2983,7 @@ class PerRouteController @JvmOverloads constructor(
         if (prepared.tun) recovery.stopWatching()
         else recovery.start(prepared.routes.map { RouteTarget(it.id, cleanName(it.node.name()), it.node.key(), it.checkPort) }, routeMonitoring())
         startAutoLoop()
+        syncDesktopShieldAsync()
     }
 
     @Synchronized
@@ -3157,6 +3127,7 @@ class PerRouteController @JvmOverloads constructor(
             recovery.replace(RouteTarget(main.id, cleanName(target.name()), target.key(), main.checkPort))
             synchronized(routeCheckLock) { routeChecks = routeChecks - previousRouteId + (main.id to RouteCheck(RouteCheckState.CHECKING)) }
             stateListeners.forEach { it(true) }
+            syncDesktopShieldAsync()
             log("Switched to ${cleanName(target.name())}. Custom and Auto routes kept running.")
             return ActionResult(true, "Switched to ${cleanName(target.name())}.")
         }
@@ -3280,9 +3251,10 @@ class PerRouteController @JvmOverloads constructor(
                     runCatching { restorePerAppIfSupported() }.exceptionOrNull() else null
                 val proxyCleanupError = if (mode == ConnectionMode.SYSTEM_PROXY)
                     runCatching { restoreSystemProxyIfSupported() }.exceptionOrNull() else null
+                val shieldCleanupError = runCatching { restoreDesktopShieldIfSupported() }.exceptionOrNull()
                 val gatewayCleanupError = runCatching { backend.stopGateway() }.exceptionOrNull()
                 val coreCleanupError = runCatching { backend.stop() }.exceptionOrNull()
-                val cleanupError = perAppCleanupError ?: proxyCleanupError ?: gatewayCleanupError ?: coreCleanupError
+                val cleanupError = perAppCleanupError ?: proxyCleanupError ?: shieldCleanupError ?: gatewayCleanupError ?: coreCleanupError
                 val cleanupDetail = if (cleanupError == null) "" else " Routing recovery is pending: ${message(cleanupError)}"
                 activeMode = null
                 connectionReady = false
@@ -3303,7 +3275,11 @@ class PerRouteController @JvmOverloads constructor(
     fun disconnect(): ActionResult {
         desiredConnected = false
         if (phase == ConnectionPhase.DISCONNECTED && !backend.isRunning()) {
-            val recoveryError = runCatching { backend.prepareConnection(); restoreSystemProxyIfSupported() }.exceptionOrNull()
+            val recoveryError = runCatching {
+                backend.prepareConnection()
+                restoreSystemProxyIfSupported()
+                restoreDesktopShieldIfSupported()
+            }.exceptionOrNull()
             return if (recoveryError == null) ActionResult(true, "Already disconnected.")
             else ActionResult(false, "Routing recovery is pending: ${message(recoveryError)}")
         }
@@ -3314,6 +3290,7 @@ class PerRouteController @JvmOverloads constructor(
                 if (!killSwitch()) restorePerAppIfSupported()
             } else stopSidecarIfSupported()
             restoreSystemProxyIfSupported()
+            restoreDesktopShieldIfSupported()
         }.exceptionOrNull()
         val coreStopError = runCatching { backend.stop() }.exceptionOrNull()
         val gatewayStopError = runCatching { backend.stopGateway() }.exceptionOrNull()
@@ -3349,6 +3326,7 @@ class PerRouteController @JvmOverloads constructor(
             var failedLatencyChecks = 0
             val lastActive = mutableMapOf<Int, Long>()
             var qualityTick = 0
+            var lastTelemetryIssue: String? = null
             while (telemetryGeneration.get() == generation) {
                 try {
                     val counters = if (gatewayActive) gatewayCountersAsInbound(apps) else backend.readInboundCounters()
@@ -3418,7 +3396,16 @@ class PerRouteController @JvmOverloads constructor(
                             }
                         }
                     }
-                } catch (_: Throwable) {
+                    lastTelemetryIssue = null
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                } catch (error: Throwable) {
+                    val issueKey = "${error::class.java.simpleName}:${error.message.orEmpty()}"
+                    if (issueKey != lastTelemetryIssue && telemetryGeneration.get() == generation && !closing) {
+                        lastTelemetryIssue = issueKey
+                        app.perroute.service.IssueLog.record("telemetry", "Telemetry update failed", error)
+                    }
                 }
                 try { Thread.sleep(1_000) } catch (_: InterruptedException) { break }
             }
@@ -3577,6 +3564,7 @@ class PerRouteController @JvmOverloads constructor(
                 if (!killSwitch()) restorePerAppIfSupported()
             } else stopSidecarIfSupported()
             restoreSystemProxyIfSupported()
+            restoreDesktopShieldIfSupported()
         }.onFailure { log("Shutdown cleanup was incomplete: ${message(it)}") }
         activeMode = null
         connectionReady = false
@@ -3614,6 +3602,7 @@ class PerRouteController @JvmOverloads constructor(
         private const val PREF_TRAFFIC_GATEWAY = "v3.trafficGateway"
         private const val PREF_BLOCK_QUIC = "v3.blockQuic"
         private const val PREF_AUTO_UPDATE = "v3.autoUpdate"
+        private const val PREF_AUTO_DESKTOP_SHIELD = "v3.autoDesktopShield"
         private const val PREF_EXPLORER_MENU = "v3.explorerMenu"
         private const val PREF_ADAPTIVE_RESOURCES = "v3.adaptiveResources"
         private const val RESOURCE_CHECK_MILLIS = 2L * 60 * 1000
@@ -3642,6 +3631,7 @@ class PerRouteController @JvmOverloads constructor(
             PREF_QUALITY_BACKGROUND to PreferenceType.BOOLEAN,
             PREF_ROUTE_MONITORING to PreferenceType.BOOLEAN,
             PREF_TRAFFIC_GATEWAY to PreferenceType.BOOLEAN,
+            PREF_AUTO_DESKTOP_SHIELD to PreferenceType.BOOLEAN,
             PREF_AUTO_MARGIN to PreferenceType.INT,
             PREF_AUTO_COOLDOWN to PreferenceType.INT
         )

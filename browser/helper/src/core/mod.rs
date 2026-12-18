@@ -13,6 +13,7 @@ pub mod api;
 pub mod backup;
 pub mod credentials;
 pub mod error;
+pub mod geo;
 pub mod import;
 pub mod netpolicy;
 pub mod probe;

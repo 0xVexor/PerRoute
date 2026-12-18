@@ -45,6 +45,10 @@ pub struct Settings {
     pub kill_switch: bool,
     /// Browser: stop WebRTC from revealing the real address.
     pub webrtc_protection: bool,
+    /// Browser: match timezone/locale to the exit location and block geolocation/DNS-prefetch leaks.
+    pub location_shield: bool,
+    /// Browser: `"auto"` to follow the exit server timezone, or an explicit IANA timezone (e.g. `"UTC"`).
+    pub timezone_override: String,
     /// Browser: reconnect to the last server when the browser starts.
     pub auto_connect: bool,
     /// Browser: refresh subscriptions every this many hours (0 = never).
@@ -68,6 +72,8 @@ impl Default for Settings {
             traffic_stats: true,
             kill_switch: false,
             webrtc_protection: true,
+            location_shield: true,
+            timezone_override: "auto".into(),
             auto_connect: false,
             subscription_update_hours: 24,
         }

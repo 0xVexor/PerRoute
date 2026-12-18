@@ -523,7 +523,7 @@ public final class BackupService {
     }
 
     public static boolean executableExists(String path) {
-        try { return path != null && !path.isBlank() && Files.isRegularFile(Path.of(ApplicationIdentity.path(path))); }
+        try { return path != null && !path.isBlank() && Files.exists(Path.of(ApplicationIdentity.path(path))); }
         catch (RuntimeException invalid) { return false; }
     }
 }

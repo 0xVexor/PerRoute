@@ -149,12 +149,12 @@ const notice = region(h('div'), () => {
 const live = region(h('div', { class: 'live' }), () => {
   if (!traffic?.counting) return [];
   return [
-    h('span', null, icon('down', 13), h('b', { text: rate(traffic.rate.proxyDown + traffic.rate.directDown) })),
-    h('span', null, icon('up', 13), h('b', { text: rate(traffic.rate.proxyUp + traffic.rate.directUp) })),
+    h('span', null, h('span', { class: 'rate-label' }, icon('down', 14), 'Download'), h('b', { text: rate(traffic.rate.proxyDown + traffic.rate.directDown) })),
+    h('span', null, h('span', { class: 'rate-label' }, icon('up', 14), 'Upload'), h('b', { text: rate(traffic.rate.proxyUp + traffic.rate.directUp) })),
   ];
 }, () => [traffic?.counting, traffic?.rate]);
 
-const conn = region(h('section', { class: 'card conn' }), () => {
+const conn = region(h('section', { class: 'conn' }), () => {
   const v = deriveView(app!);
   const current = currentServerId(app!, list.selectedServerId);
   const st = app!.status?.state;
@@ -162,14 +162,15 @@ const conn = region(h('section', { class: 'card conn' }), () => {
   const server = serverById(current);
   conn.el.dataset.tone = v.tone;
 
-  const primary = h('button', { class: `btn big ${v.action === 'connect' ? 'primary' : ''}`, text: primaryLabel(v.action) });
+  const primary = h('button', { class: 'power' }, icon('power', 32), primaryLabel(v.action));
   primary.disabled = busy || (v.action === 'connect' && list.servers.length === 0) || v.action === 'none';
   primary.onclick = () => void onPrimary();
 
   const trial = app!.trial;
   const detail = v.detail ?? (server ? `${protocolLine(server)} · ${server.address}` : null);
   return [
-    h('div', { class: 'conn-head' }, h('div', { class: 'state', text: v.label }), v.tone === 'ok' && app!.status?.since ? h('span', { class: 'muted small', text: connectedFor(app!.status.since) ?? '' }) : null),
+    h('div', { class: 'connection-dial' }, primary, live.el),
+    h('div', { class: 'conn-head', role: 'status' }, h('span', { class: `dot ${v.tone}` }), h('div', { class: 'state', text: v.label }), v.tone === 'ok' && app!.status?.since ? h('span', { class: 'muted small', text: connectedFor(app!.status.since) ?? '' }) : null),
     detail ? h('div', { class: 'detail', text: detail }) : null,
     v.hint ? h('div', { class: 'detail', text: v.hint }) : null,
     trial
@@ -188,6 +189,7 @@ const conn = region(h('section', { class: 'card conn' }), () => {
       : h(
           'div',
           { class: 'server-pick' },
+          icon('servers', 18),
           select(
             sortedServers(list).map((s) => [s.id, serverLabel(s)]),
             current ?? '',
@@ -196,8 +198,6 @@ const conn = region(h('section', { class: 'card conn' }), () => {
           ),
           h('button', { class: 'btn icon', title: 'Connect to the fastest server', ariaLabel: 'Fastest server', disabled: locked || list.servers.length < 2, on: { click: () => void connectFastest() } }, icon('bolt')),
         ),
-    primary,
-    live.el,
   ];
 }, () => [app?.runtime.kind, app?.status, app?.blocking, app?.proxyError, app?.trial, app?.settings?.fastestOnConnect, list, listLoaded, busy, Math.floor(Date.now() / 30000)]);
 
@@ -258,11 +258,14 @@ const site = region(h('section', { class: 'card stack site' }), () => {
   }
 
   return [
-    h('div', { class: 'row' }, h('div', { class: 'label grow', text: 'This site' }), ev ? h('span', { class: `chip ${ev.outcome}`, text: ev.outcome === 'proxy' ? 'Tunnel' : ev.outcome === 'direct' ? 'Direct' : 'Blocked' }) : null),
+    h('div', { class: 'row' },
+      icon('globe', 18),
+      h('div', { class: 'site-host grow ellipsis', title: t, text: t }),
+      ev ? h('span', { class: `chip ${ev.outcome}`, text: ev.outcome === 'proxy' ? 'Tunnel' : ev.outcome === 'direct' ? 'Direct' : 'Blocked' }) : null,
+    ),
     h(
       'div',
       null,
-      h('div', { class: 'site-host ellipsis', title: t, text: t }),
       h('div', { class: 'muted small ellipsis', title: reason, text: [reason, expires].filter(Boolean).join(' · ') }),
       offline ? h('div', { class: 'small warn-text', text: 'Not connected: every site opens directly for now.' }) : null,
     ),
@@ -311,9 +314,6 @@ const runtimeCard = region(h('section', { class: 'card stack' }), () => {
 let shown: 'runtime' | 'main' | null = null;
 function render() {
   if (!app) return;
-  const v = deriveView(app);
-  $('status-dot').className = `dot ${v.tone}`;
-  $('status-label').textContent = v.label;
   const main = $('main');
   const want = ready() ? 'main' : 'runtime';
   if (want !== shown) {

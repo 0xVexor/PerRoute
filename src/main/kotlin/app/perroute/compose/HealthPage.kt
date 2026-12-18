@@ -83,7 +83,7 @@ internal fun healthModel(shell: Shell): HealthModel = shell.screen("${Tab.Health
 
 @Composable
 internal fun HealthPage(shell: Shell) {
-    if (!shell.controller.capabilities().networkRecovery()) {
+    if (!shell.controller.healthReportsSupported()) {
         UnavailableFeature("Connection doctor and safety checks", "Use connection status and route checks. These reports do not verify macOS protection yet.")
         return
     }

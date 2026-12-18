@@ -33,7 +33,9 @@ describe('manifest attack surface', () => {
     // contacting any origin.
     // alarms: background subscription updates and trials. notifications: failover, expired-rule and
     // subscription notices. contextMenus: the page's PerRoute menu (route this site).
-    expect([...manifest.permissions].sort()).toEqual(['activeTab', 'alarms', 'contextMenus', 'nativeMessaging', 'notifications', 'privacy', 'proxy', 'storage', 'webRequest', 'webRequestAuthProvider']);
+    // declarativeNetRequest + scripting: Location Shield normalizes Accept-Language and injects the
+    // MAIN-world timezone/locale/geolocation shield dynamically while protected.
+    expect([...manifest.permissions].sort()).toEqual(['activeTab', 'alarms', 'contextMenus', 'declarativeNetRequest', 'nativeMessaging', 'notifications', 'privacy', 'proxy', 'scripting', 'storage', 'webRequest', 'webRequestAuthProvider']);
     expect(manifest.optional_permissions).toBeUndefined();
     expect(manifest.host_permissions).toEqual(['<all_urls>']);
     expect(manifest.optional_host_permissions).toBeUndefined();

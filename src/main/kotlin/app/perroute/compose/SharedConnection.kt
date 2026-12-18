@@ -340,25 +340,55 @@ internal fun RecoveryDetails(shell: Shell, row: RouteRow, health: RouteHealthTra
 @Composable
 internal fun ProxyEndpoints(shell: Shell, modifier: Modifier = Modifier) {
     val clipboard = LocalClipboardManager.current
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        listOf("SOCKS5" to AppProxyLauncher.SOCKS_PORT, "HTTP" to AppProxyLauncher.HTTP_PORT).forEach { (label, port) ->
-            val value = "127.0.0.1:$port"
-            val active = shell.connected
-            val shape = ControlShape
-            Row(
-                Modifier.weight(1f).height(48.dp).pressable(shape, label = "Copy $label endpoint $value") {
-                    clipboard.setText(AnnotatedString(value))
-                    shell.notify(ActionResult(true, "$label endpoint copied."))
-                }.background(Field).border(1.dp, if (active) Cyan.copy(.5f) else Line, shape).padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(label, color = if (active) Cyan else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text(value, color = White, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("SOCKS5" to AppProxyLauncher.SOCKS_PORT, "HTTP" to AppProxyLauncher.HTTP_PORT).forEach { (label, port) ->
+                val value = "127.0.0.1:$port"
+                val active = shell.connected
+                val shape = ControlShape
+                Row(
+                    Modifier.weight(1f).height(48.dp).pressable(shape, label = "Copy $label endpoint $value") {
+                        clipboard.setText(AnnotatedString(value))
+                        shell.notify(ActionResult(true, "$label endpoint copied."))
+                    }.background(Field).border(1.dp, if (active) Cyan.copy(.5f) else Line, shape).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(label, color = if (active) Cyan else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(value, color = White, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    }
+                    Icon(Icons.Rounded.ContentCopy, null, tint = Muted, modifier = Modifier.size(16.dp))
                 }
-                Icon(Icons.Rounded.ContentCopy, null, tint = Muted, modifier = Modifier.size(16.dp))
             }
         }
+        CliShieldEnvCopy(shell, Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+internal fun CliShieldEnvCopy(shell: Shell, modifier: Modifier = Modifier) {
+    val clipboard = LocalClipboardManager.current
+    val active = shell.connected
+    val shape = ControlShape
+    Row(
+        modifier.height(42.dp).pressable(shape, label = "Copy CLI and Claude Code proxy and timezone environment") {
+            clipboard.setText(AnnotatedString(shell.controller.shellProxyCommand()))
+            shell.notify(ActionResult(true, "CLI / Claude Code proxy & TZ command copied."))
+        }.background(Field).border(1.dp, if (active) Cyan.copy(.4f) else Line, shape).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            val auto = shell.controller.desktopEnvironmentShieldSupported() && shell.controller.autoDesktopShield()
+            Text(
+                if (auto) "CLI / CLAUDE CODE SHIELD · AUTO" else "CLI / CLAUDE CODE SHIELD ENV",
+                color = if (active) Cyan else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold
+            )
+            Text(
+                if (auto) "Auto-applied on Connect (+ copy fallback)" else "Proxy + socks5h + TZ + NODE_USE_ENV_PROXY",
+                color = White, fontSize = 11.5.sp
+            )
+        }
+        Icon(Icons.Rounded.ContentCopy, null, tint = Muted, modifier = Modifier.size(16.dp))
     }
 }
 

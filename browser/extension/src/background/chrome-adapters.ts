@@ -1,5 +1,13 @@
 // Real implementations of the Controller dependencies on top of chrome.* APIs.
-import { type BlockPlan, type KeyValue, type ProxyControl, type WebRtcControl } from './controller';
+import {
+  type BlockPlan,
+  type KeyValue,
+  type PrivacyShieldControl,
+  type ProxyControl,
+  type ShieldPlan,
+  type WebRtcControl,
+} from './controller';
+import { sanitizeAcceptLanguage, sanitizeLocale, sanitizeTimezone } from '../shared/tz-math';
 
 /** Destinations that never go through the tunnel (mirrors helper/src/core/xray_config.rs PRIVATE_CIDRS). */
 export const BYPASS_LIST = [
@@ -121,3 +129,131 @@ function store(areaOf: () => chrome.storage.StorageArea | undefined): KeyValue {
 
 export const sessionStore = store(() => chrome.storage.session);
 export const localStore = store(() => chrome.storage.local);
+
+const SHIELD_SCRIPT_ID = 'perroute-location-shield';
+const SHIELD_RULE_DOC = 9001;
+const SHIELD_RULE_SUB = 9002;
+const ALL_SUBRESOURCE_TYPES: chrome.declarativeNetRequest.ResourceType[] = [
+  'xmlhttprequest',
+  'script',
+  'stylesheet',
+  'image',
+  'font',
+  'media',
+  'websocket',
+  'ping',
+  'csp_report',
+  'other',
+];
+
+async function setDnsPrediction(allow: boolean | null) {
+  const net = (chrome as unknown as { privacy?: typeof chrome.privacy }).privacy?.network;
+  if (!net?.networkPredictionEnabled) return;
+  try {
+    if (allow === null) await net.networkPredictionEnabled.clear({});
+    else await net.networkPredictionEnabled.set({ value: allow });
+  } catch {
+    /* policy may lock networkPredictionEnabled */
+  }
+}
+
+export const chromePrivacyShield: PrivacyShieldControl = {
+  async apply(plan: ShieldPlan) {
+    const tz = sanitizeTimezone(plan.timezone);
+    const loc = sanitizeLocale(plan.locale);
+    const acceptLang = sanitizeAcceptLanguage(plan.acceptLanguage, loc);
+    await setDnsPrediction(false);
+    try {
+      await chrome.declarativeNetRequest?.updateSessionRules({
+        removeRuleIds: [SHIELD_RULE_DOC, SHIELD_RULE_SUB],
+        addRules: [
+          {
+            id: SHIELD_RULE_DOC,
+            priority: 1,
+            action: {
+              type: 'modifyHeaders' as chrome.declarativeNetRequest.RuleActionType,
+              requestHeaders: [
+                {
+                  header: 'Accept-Language',
+                  operation: 'set' as chrome.declarativeNetRequest.HeaderOperation,
+                  value: acceptLang,
+                },
+              ],
+              responseHeaders: [
+                {
+                  header: 'Server-Timing',
+                  operation: 'append' as chrome.declarativeNetRequest.HeaderOperation,
+                  value: `pr_tz;desc="${tz}", pr_loc;desc="${loc}"`,
+                },
+                {
+                  header: 'Timing-Allow-Origin',
+                  operation: 'set' as chrome.declarativeNetRequest.HeaderOperation,
+                  value: '*',
+                },
+              ],
+            },
+            condition: {
+              urlFilter: '*',
+              excludedRequestDomains: ['localhost', '127.0.0.1'],
+              resourceTypes: ['main_frame', 'sub_frame'] as chrome.declarativeNetRequest.ResourceType[],
+            },
+          },
+          {
+            id: SHIELD_RULE_SUB,
+            priority: 1,
+            action: {
+              type: 'modifyHeaders' as chrome.declarativeNetRequest.RuleActionType,
+              requestHeaders: [
+                {
+                  header: 'Accept-Language',
+                  operation: 'set' as chrome.declarativeNetRequest.HeaderOperation,
+                  value: acceptLang,
+                },
+              ],
+            },
+            condition: {
+              urlFilter: '*',
+              excludedRequestDomains: ['localhost', '127.0.0.1'],
+              resourceTypes: ALL_SUBRESOURCE_TYPES,
+            },
+          },
+        ],
+      });
+    } catch {
+      /* declarativeNetRequest unavailable */
+    }
+    try {
+      const existing = await chrome.scripting?.getRegisteredContentScripts({ ids: [SHIELD_SCRIPT_ID] });
+      if (!existing?.length) {
+        await chrome.scripting?.registerContentScripts([
+          {
+            id: SHIELD_SCRIPT_ID,
+            js: ['location-shield.js'],
+            matches: ['http://*/*', 'https://*/*'],
+            allFrames: true,
+            matchOriginAsFallback: true,
+            runAt: 'document_start',
+            world: 'MAIN',
+          },
+        ]);
+      }
+    } catch {
+      /* scripting unavailable or already registered */
+    }
+  },
+  async clear() {
+    await setDnsPrediction(null);
+    try {
+      await chrome.declarativeNetRequest?.updateSessionRules({
+        removeRuleIds: [SHIELD_RULE_DOC, SHIELD_RULE_SUB],
+      });
+    } catch {
+      /* ignore */
+    }
+    try {
+      await chrome.scripting?.unregisterContentScripts({ ids: [SHIELD_SCRIPT_ID] });
+    } catch {
+      /* ignore when already unregistered */
+    }
+  },
+};

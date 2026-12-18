@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نصب آسان اکستنشن Egress</title>
+  <style>
+    :root { --bg:#131514; --surface:#1b1e1d; --field:#151817; --line:rgba(237,237,231,0.12); --fg:#f0f0ea; --muted:#989e9a; --primary:#d8f24a; --ok:#5bcb80; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:'Vazirmatn',system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg); display:flex; justify-content:center; padding:34px 16px; }
+    .wrap { max-width:640px; width:100%; background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:24px; display:flex; flex-direction:column; gap:16px; box-shadow:0 16px 40px rgba(0,0,0,0.4); }
+    .badge { display:inline-flex; align-items:center; gap:6px; align-self:flex-start; background:rgba(91,203,128,0.14); color:var(--ok); border:1px solid rgba(91,203,128,0.38); padding:4px 12px; border-radius:999px; font-size:12px; font-weight:700; }
+    h1 { margin:0; font-size:21px; color:var(--primary); }
+    p { margin:0; color:var(--muted); font-size:13.5px; line-height:1.65; }
+    .steps { display:flex; flex-direction:column; gap:10px; }
+    .step { background:var(--field); border:1px solid var(--line); border-radius:12px; padding:12px 14px; font-size:13.5px; line-height:1.6; }
+    .step b { color:var(--primary); }
+    .path-box { display:flex; gap:8px; align-items:center; background:var(--bg); border:1px solid rgba(216,242,74,0.35); border-radius:10px; padding:10px 12px; }
+    .path { flex:1; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.5px; direction:ltr; overflow:auto; white-space:nowrap; color:var(--fg); }
+    button { background:var(--primary); color:#131513; border:0; border-radius:8px; padding:8px 14px; font-family:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+    code { background:rgba(255,255,255,0.07); padding:2px 6px; border-radius:5px; font-family:ui-monospace,Menlo,Consolas,monospace; direction:ltr; display:inline-block; }
+    .note { font-size:12px; color:var(--muted); border-top:1px solid var(--line); padding-top:12px; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+      <svg width="30" height="30" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+        <rect x="2" y="2" width="124" height="124" rx="28" fill="#101319" stroke="rgba(255,255,255,0.14)" stroke-width="4" />
+        <g transform="translate(24.32, 24.32) scale(2.645333)">
+          <path fill="#d8ff54" d="M2 9L9 2H27L22 9H2ZM2 11H23L18.5 17.5H10V21.5H27L22 28H8L2 22Z" />
+        </g>
+      </svg>
+      <span style="font-weight:700;font-size:18px;letter-spacing:-0.02em;">Egress</span>
+    </div>
+    <span class="badge">✓ سرویس کمکی Egress بدون نیاز به Admin اجرا شد</span>
+    <h1>فقط ۱۰ ثانیه تا فعال‌شدن اکستنشن</h1>
+    <p>مسیر پوشه اکستنشن به‌صورت خودکار در <b>کلیپ‌بورد (Clipboard)</b> شما کپی شده است:</p>
+    <div class="path-box">
+      <div class="path" id="extPath">...</div>
+      <button id="copyBtn" type="button">کپی مسیر</button>
+    </div>
+    <div class="steps">
+      <div class="step"><b>۱.</b> در کروم وارد تب <code>chrome://extensions</code> شوید (یا همین آدرس را در نوار بالا بزنید).</div>
+      <div class="step"><b>۲.</b> گوشه بالا سمت راست، گزینه <b>Developer mode</b> را روشن کنید.</div>
+      <div class="step"><b>۳.</b> روی دکمه <b>Load unpacked</b> بزنید؛ در پنجره انتخاب پوشه، فقط <code id="pasteKey">Ctrl + V</code> و سپس <code>Enter</code> را بزنید و پوشه را تایید کنید.</div>
+      <div class="step"><b>۴.</b> تمام! آیکون <b>Egress</b> را بالا پین کنید، لینک یا اشتراک خود را بدهید و وصل شوید. (برای حالت ناشناس: <code>Details → Allow in Incognito</code>)</div>
+    </div>
+    <div class="note">
+      No Admin / UAC needed. Extension path copied to clipboard — open <code>chrome://extensions</code>, enable Developer mode, click <b>Load unpacked</b>, paste path and press Enter.
+    </div>
+  </main>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const extPath = q.get('extPath') || '';
+    const os = q.get('os') || 'win';
+    document.getElementById('extPath').textContent = extPath || '(See Egress extension folder)';
+    document.getElementById('pasteKey').textContent = os === 'mac' ? 'Cmd + Shift + G  →  Cmd + V' : 'Ctrl + V';
+    document.getElementById('copyBtn').addEventListener('click', async () => {
+      if (!extPath) return;
+      try {
+        await navigator.clipboard.writeText(extPath);
+        document.getElementById('copyBtn').textContent = 'کپی شد ✓';
+      } catch { /* ignore */ }
+    });
+  </script>
+</body>
+</html>

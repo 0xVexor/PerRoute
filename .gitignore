@@ -89,3 +89,8 @@ __pycache__/
 
 # Persistent local preview signing state; keep across build clean operations.
 /.perroute-local-signing/
+
+/perroute-clean/target/
+/perroute-clean/dist/
+/perroute-clean/browser-extension/dist/
+/developer/design-system/dist/

@@ -18,6 +18,7 @@ import {
   UI_COMMANDS,
   type ApiError,
   type CommandName,
+  type ExitInfo,
   type HelloResult,
   type NativeEvent,
   type NativeResponse,
@@ -26,8 +27,9 @@ import {
   type RulesState,
   type Settings,
 } from '../../../protocol/types';
-import { EXTENSION_PROTOCOL_VERSION, type AppState, type RuntimeState, type Trial } from '../shared/app-state';
+import { EXTENSION_PROTOCOL_VERSION, type AppState, type RuntimeState, type ShieldStatus, type Trial } from '../shared/app-state';
 import { killSwitchPac } from '../shared/rules-eval';
+import { sanitizeAcceptLanguage, sanitizeLocale, sanitizeTimezone } from '../shared/tz-math';
 
 export interface PortLike {
   postMessage(msg: unknown): void;
@@ -57,6 +59,15 @@ export interface WebRtcControl {
   problem(): Promise<string | null>;
 }
 
+export type ShieldPlan = ShieldStatus;
+
+export interface PrivacyShieldControl {
+  /** Apply timezone, locale and DNS-prefetch/geolocation shields while protected. */
+  apply(plan: ShieldPlan): Promise<void>;
+  /** Restore browser defaults when idle. */
+  clear(): Promise<void>;
+}
+
 /** Small persistent values: `session` survives service-worker restarts, `local` survives browser restarts. */
 export interface KeyValue {
   get(key: string): Promise<unknown>;
@@ -69,6 +80,7 @@ export interface Deps {
   lastError(): string | undefined;
   proxy: ProxyControl;
   webrtc: WebRtcControl;
+  privacy?: PrivacyShieldControl;
   broadcast(state: AppState): void;
   /** Helper events for open extension pages (progress of tests, notices, data changes). */
   broadcastEvent?(event: NativeEvent): void;
@@ -121,6 +133,11 @@ export class Controller {
   private wantConnected = false;
   private lastServerId: string | null = null;
   private firstReady = true;
+  private cachedLocationShield = true;
+  private cachedTimezoneOverride = 'auto';
+  private lastExitShield: ShieldStatus | null = null;
+  private shieldServerId: string | null = null;
+  private shieldFetchGen = 0;
 
   constructor(private deps: Deps) {
     this.state = {
@@ -129,6 +146,7 @@ export class Controller {
       proxyError: null,
       browserProxied: false,
       blocking: false,
+      shield: null,
       settings: null,
       rules: null,
       notices: [],
@@ -140,6 +158,13 @@ export class Controller {
   /** Called on every service-worker start. */
   async start(): Promise<void> {
     this.wantConnected = (await this.deps.session?.get('wantConnected').catch(() => false)) === true;
+    const cachedKillSwitch = (await this.deps.session?.get('killSwitch').catch(() => false)) === true;
+    const cachedShieldOn = await this.deps.session?.get('locationShield').catch(() => undefined);
+    if (typeof cachedShieldOn === 'boolean') this.cachedLocationShield = cachedShieldOn;
+    const cachedTz = await this.deps.session?.get('timezoneOverride').catch(() => undefined);
+    if (typeof cachedTz === 'string' && cachedTz.trim()) this.cachedTimezoneOverride = cachedTz.trim();
+    const cachedExit = (await this.deps.session?.get('exitShield').catch(() => null)) as ShieldStatus | null | undefined;
+    if (cachedExit && typeof cachedExit.timezone === 'string') this.lastExitShield = cachedExit;
     const last = await this.deps.local?.get('lastServerId').catch(() => null);
     this.lastServerId = typeof last === 'string' ? last : null;
     const trial = (await this.deps.local?.get('trial').catch(() => null)) as Trial | null | undefined;
@@ -148,9 +173,15 @@ export class Controller {
     // proxy setting left from before is stale. With the kill switch, tunnel sites stay blocked
     // until the tunnel is back.
     await this.enqueueProxy(async () => {
-      await this.deps.proxy.clear();
       this.state.browserProxied = false;
-      this.state.blocking = false;
+      if (this.wantConnected && cachedKillSwitch) {
+        await this.applyBlock();
+        await this.syncLocationShield(true);
+      } else {
+        await this.deps.proxy.clear();
+        this.state.blocking = false;
+        await this.syncLocationShield(false);
+      }
     });
     this.connect();
   }
@@ -207,9 +238,9 @@ export class Controller {
   private async afterReady(gen: number) {
     const s = await this.send('getStatus', {});
     if (gen !== this.generation) return;
-    if (s.ok) this.onStatus(s.result as NativeStatus);
     await Promise.all([this.loadSettings(), this.loadRules()]);
     if (gen !== this.generation) return;
+    if (s.ok) this.onStatus(s.result as NativeStatus);
     const startup = this.firstReady;
     this.firstReady = false;
     const st = this.state.status?.state;
@@ -223,10 +254,22 @@ export class Controller {
     if (this.state.trial && this.state.trial.until <= this.now()) void this.endTrial();
   }
 
+  private cacheSettings(settings: Settings) {
+    const ks = settings.killSwitch === true;
+    const ls = settings.locationShield !== false;
+    const tz = typeof settings.timezoneOverride === 'string' && settings.timezoneOverride.trim() ? settings.timezoneOverride.trim() : 'auto';
+    this.cachedLocationShield = ls;
+    this.cachedTimezoneOverride = tz;
+    void this.deps.session?.set('killSwitch', ks).catch(() => undefined);
+    void this.deps.session?.set('locationShield', ls).catch(() => undefined);
+    void this.deps.session?.set('timezoneOverride', tz).catch(() => undefined);
+  }
+
   private async loadSettings() {
     const r = await this.send('getSettings', {});
     if (r.ok) {
       this.state.settings = r.result as Settings;
+      this.cacheSettings(this.state.settings);
       this.emit();
     }
   }
@@ -277,12 +320,15 @@ export class Controller {
     // kill switch, tunnel sites are blocked instead of falling back to a direct connection.
     void this.enqueueProxy(async () => {
       this.state.browserProxied = false;
-      await this.deps.webrtc.apply(false);
       if (this.killSwitchHolds()) {
+        await this.deps.webrtc.apply(this.state.settings?.webrtcProtection !== false);
         await this.applyBlock();
+        await this.syncLocationShield(true);
       } else {
+        await this.deps.webrtc.apply(false);
         await this.deps.proxy.clear();
         this.state.blocking = false;
+        await this.syncLocationShield(false);
       }
       this.emit();
     });
@@ -369,11 +415,14 @@ export class Controller {
     if ((cmd === 'connect' || cmd === 'connectFastest' || cmd === 'disconnect') && this.state.trial) this.setTrial(null);
     if (cmd === 'disconnect') {
       this.setWant(false);
+      this.shieldFetchGen++;
+      this.shieldServerId = null;
       // Disconnect always releases the kill switch, even if the helper is unreachable.
       if (this.state.blocking) {
         void this.enqueueProxy(async () => {
           await this.deps.proxy.clear();
           this.state.blocking = false;
+          await this.syncLocationShield(false);
           this.emit();
         });
       }
@@ -388,6 +437,7 @@ export class Controller {
       const before = this.state.settings;
       const { reconnectRequired: _, ...settings } = r.result as Settings & { reconnectRequired?: boolean };
       this.state.settings = settings as Settings;
+      this.cacheSettings(this.state.settings);
       this.emit();
       void this.enqueueProxy(() => this.settingsChanged(before));
     }
@@ -403,15 +453,29 @@ export class Controller {
     if (this.state.blocking && !s.killSwitch) {
       await this.deps.proxy.clear();
       this.state.blocking = false;
+      if (!this.state.browserProxied) {
+        await this.deps.webrtc.apply(false);
+        await this.syncLocationShield(false);
+      }
     } else if (!this.state.blocking && !this.state.browserProxied && this.killSwitchHolds()) {
       // Turned on while the tunnel is down (an error, or reconnecting): hold tunnel sites now.
       const st = this.state.status?.state;
-      if (st !== 'connected' && st !== 'disconnecting') await this.applyBlock();
+      if (st !== 'connected' && st !== 'disconnecting') {
+        await this.deps.webrtc.apply(s.webrtcProtection !== false);
+        await this.applyBlock();
+        await this.syncLocationShield(true);
+      }
     }
-    if (this.state.browserProxied && before && before.webrtcProtection !== s.webrtcProtection) {
+    if ((this.state.browserProxied || this.state.blocking) && before && before.webrtcProtection !== s.webrtcProtection) {
       await this.deps.webrtc.apply(s.webrtcProtection);
       const problem = s.webrtcProtection ? await this.deps.webrtc.problem() : null;
-      if (problem) this.state.proxyError = problem;
+      if (problem && this.state.browserProxied) this.state.proxyError = problem;
+    }
+    if (this.state.browserProxied || this.state.blocking) {
+      await this.syncLocationShield(true);
+      if (this.state.browserProxied && this.shieldWanted() && this.deps.privacy && (s.timezoneOverride ?? 'auto') === 'auto' && !this.lastExitShield) {
+        void this.refreshExitShield(this.state.status?.serverId ?? null);
+      }
     }
     this.emit();
   }
@@ -486,6 +550,70 @@ export class Controller {
     }
   }
 
+  private shieldWanted(): boolean {
+    return this.state.settings ? this.state.settings.locationShield !== false : this.cachedLocationShield;
+  }
+
+  private resolveShieldPlan(): ShieldStatus {
+    const rawOverride = this.state.settings?.timezoneOverride ?? this.cachedTimezoneOverride;
+    const override = typeof rawOverride === 'string' ? rawOverride.trim() : 'auto';
+    const base = this.lastExitShield;
+    const timezone = override && override.toLowerCase() !== 'auto'
+      ? sanitizeTimezone(override)
+      : sanitizeTimezone(base?.timezone ?? 'UTC');
+    const locale = sanitizeLocale(base?.locale ?? 'en-US');
+    const acceptLanguage = sanitizeAcceptLanguage(base?.acceptLanguage, locale);
+    return {
+      timezone,
+      locale,
+      acceptLanguage,
+      country: base?.country,
+      colo: base?.colo,
+    };
+  }
+
+  private async syncLocationShield(protectedSession: boolean) {
+    if (!this.deps.privacy) {
+      if (!protectedSession) this.state.shield = null;
+      return;
+    }
+    if (protectedSession && this.shieldWanted()) {
+      const plan = this.resolveShieldPlan();
+      this.state.shield = plan;
+      await this.deps.privacy.apply(plan);
+    } else {
+      this.state.shield = null;
+      await this.deps.privacy.clear();
+    }
+  }
+
+  private async refreshExitShield(serverId: string | null) {
+    if (!this.deps.privacy) return;
+    const gen = ++this.shieldFetchGen;
+    const r = await this.send('exitInfo', {});
+    if (gen !== this.shieldFetchGen || !r.ok) return;
+    const st = this.state.status;
+    if (st?.state !== 'connected' || (serverId && st.serverId && st.serverId !== serverId)) return;
+    const info = r.result as ExitInfo;
+    const locale = sanitizeLocale(info.language ?? 'en-US');
+    const next: ShieldStatus = {
+      timezone: sanitizeTimezone(info.timezone ?? 'UTC'),
+      locale,
+      acceptLanguage: sanitizeAcceptLanguage(info.acceptLanguage, locale),
+      country: info.country || undefined,
+      colo: info.colo || undefined,
+    };
+    this.lastExitShield = next;
+    this.shieldServerId = st.serverId ?? serverId;
+    void this.deps.session?.set('exitShield', next).catch(() => undefined);
+    void this.enqueueProxy(async () => {
+      if (this.state.browserProxied || this.state.blocking) {
+        await this.syncLocationShield(true);
+        this.emit();
+      }
+    });
+  }
+
   /** Mirrors helper state into browser proxy settings. */
   onStatus(status: NativeStatus): void {
     if (status.state === 'connected' && status.proxy?.username && status.proxy.password) {
@@ -531,10 +659,15 @@ export class Controller {
           this.state.browserProxied = false;
           await this.deps.proxy.clear();
           await this.deps.webrtc.apply(false);
+          await this.syncLocationShield(false);
           this.emit();
           this.setWant(false);
           void this.send('disconnect', {});
           return;
+        }
+        await this.syncLocationShield(true);
+        if (this.deps.privacy && this.shieldWanted() && (!this.shieldServerId || this.shieldServerId !== status.serverId)) {
+          void this.refreshExitShield(status.serverId ?? null);
         }
       } else if (!keepDuringRestart) {
         const wasProxied = this.state.browserProxied;
@@ -546,13 +679,16 @@ export class Controller {
           }
           this.state.blocking = false;
           this.state.proxyError = null;
+          await this.syncLocationShield(false);
         } else if (this.killSwitchHolds() && status.state !== 'disconnecting') {
-          if (wasProxied) await this.deps.webrtc.apply(false);
+          await this.deps.webrtc.apply(this.state.settings?.webrtcProtection !== false);
           await this.applyBlock();
+          await this.syncLocationShield(true);
         } else if (wasProxied || this.state.blocking || status.state !== 'connecting') {
           await this.deps.proxy.clear();
           await this.deps.webrtc.apply(false);
           this.state.blocking = false;
+          await this.syncLocationShield(false);
         }
         if (status.state === 'disconnected' && !this.wantConnected) this.state.proxyError = null;
       }
@@ -576,6 +712,7 @@ export class Controller {
       this.state.proxyError = `${problem} The tunnel was disconnected.`;
       await this.deps.proxy.clear();
       await this.deps.webrtc.apply(false);
+      await this.syncLocationShield(false);
       this.emit();
       this.setWant(false);
       void this.send('disconnect', {});

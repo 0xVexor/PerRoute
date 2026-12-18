@@ -1,0 +1,9 @@
+[package]
+name = "perroute-core"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-leak anti-detection routing, geo-shield, and split-tunnel core for PerRoute."
+
+[lib]
+name = "perroute_core"
+crate-type = ["rlib", "staticlib", "cdylib"]

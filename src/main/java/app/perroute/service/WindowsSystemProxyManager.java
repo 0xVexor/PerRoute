@@ -137,7 +137,15 @@ public final class WindowsSystemProxyManager {
     }
 
     public void removeStaleRecoveryEntry() {
-        if (!hasPendingRestore()) unregisterRecovery();
+        if (!hasPendingRestore() && !desktopShieldPending()) unregisterRecovery();
+    }
+
+    public void ensureGuardRunning() {
+        startGuard();
+    }
+
+    private boolean desktopShieldPending() {
+        return Files.isRegularFile(backupFile.resolveSibling("desktop-shield-backup.json"));
     }
 
     private static final String RUN_ONCE_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
@@ -149,7 +157,8 @@ public final class WindowsSystemProxyManager {
             if (!executable.toLowerCase().endsWith("perroute.exe")) return;
             run(Duration.ofSeconds(5), "reg.exe", "add", RUN_ONCE_KEY, "/v", RUN_ONCE_VALUE,
                     "/t", "REG_SZ", "/d", "\"" + executable + "\" --recover", "/f");
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            IssueLog.record("system-proxy", "Could not register Windows proxy RunOnce recovery", error);
         }
     }
 
@@ -159,7 +168,8 @@ public final class WindowsSystemProxyManager {
             if (!executable.toLowerCase().endsWith("perroute.exe")) return;
             new ProcessBuilder(executable, "--guard", String.valueOf(ProcessHandle.current().pid()))
                     .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            IssueLog.record("system-proxy", "Could not start Windows proxy guard process", error);
         }
     }
 
@@ -168,8 +178,9 @@ public final class WindowsSystemProxyManager {
     }
 
     private void unregisterRecovery() {
+        if (desktopShieldPending()) return;
         try { run(Duration.ofSeconds(5), "reg.exe", "delete", RUN_ONCE_KEY, "/v", RUN_ONCE_VALUE, "/f"); }
-        catch (Exception ignored) {}
+        catch (Exception error) { IssueLog.record("system-proxy", "Could not remove Windows proxy RunOnce recovery", error); }
     }
 
     private Map<String, Object> readValue(String name) throws IOException, InterruptedException {
@@ -216,7 +227,8 @@ public final class WindowsSystemProxyManager {
             Process process = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command)
                     .redirectErrorStream(true).start();
             if (!process.waitFor(8, TimeUnit.SECONDS)) process.destroyForcibly();
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            IssueLog.record("system-proxy", "Could not notify Windows of Internet Settings changes", error);
         }
     }
 

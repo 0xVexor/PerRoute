@@ -14,8 +14,11 @@ SOURCE = Path(__file__).resolve().parents[1] / 'native/macos-routing-proof/Privi
 
 
 def digest(path):
+    hasher = hashlib.sha256()
     with path.open('rb') as contents:
-        return hashlib.file_digest(contents, 'sha256').hexdigest()
+        for chunk in iter(lambda: contents.read(1024 * 1024), b''):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def prepare_launcher(engine, config, directory):

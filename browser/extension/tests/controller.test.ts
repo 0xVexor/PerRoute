@@ -45,6 +45,8 @@ const baseSettings = {
   trafficStats: true,
   killSwitch: false,
   webrtcProtection: true,
+  locationShield: true,
+  timezoneOverride: 'auto',
   autoConnect: false,
   subscriptionUpdateHours: 24,
 };
@@ -454,6 +456,27 @@ describe('kill switch, reconnect and helper events', () => {
     expect(e2.ports[0].sent.some((m) => m.cmd === 'connect' && m.args.serverId === 'srv-1')).toBe(true);
   });
 
+  it('keeps the kill switch active on service-worker restart while wantConnected', async () => {
+    const session = new MemStore();
+    const local = new MemStore();
+    const e = setup({ session, local, settings: { killSwitch: true } });
+    await e.c.start();
+    await tick();
+    await e.c.request('connect', { serverId: 'srv-1' });
+    e.ports[0].deliver({ event: 'status', status: connected(5555, 'srv-1') });
+    await e.c.idle();
+    expect(session.data.get('wantConnected')).toBe(true);
+    expect(session.data.get('killSwitch')).toBe(true);
+
+    // Service worker restarts before reconnect completes: proxy must fail closed instead of clearing.
+    const e2 = setup({ session, local, settings: { killSwitch: true } });
+    await e2.c.start();
+    await e2.c.idle();
+    expect(e2.log[0]).toBe('block:pac');
+    expect(e2.log.includes('clear')).toBe(false);
+    expect(e2.c.state.blocking).toBe(true);
+  });
+
   it('connects at browser start only when asked to', async () => {
     const local = new MemStore();
     local.data.set('lastServerId', 'srv-9');
@@ -593,5 +616,66 @@ describe('kill switch follows every rule, settings apply at once, trials', () =>
     await e.c.request('connect', { serverId: 'c' });
     expect(e.c.state.trial).toBeNull();
     expect(await e.c.tryServer('b', 1)).toMatchObject({ ok: false });
+  });
+
+  it('keeps WebRTC protection and Location Shield active through kill switch and updates from exitInfo', async () => {
+    const session = new MemStore();
+    const shieldLog: string[] = [];
+    const rtcLog: string[] = [];
+    const ports: FakePort[] = [];
+    const privCtrl = new Controller({
+      connectNative: () => {
+        const p = new FakePort();
+        p.auto = (m) => {
+          const reply = (result: unknown) => queueMicrotask(() => p.deliver({ id: m.id, ok: true, result }));
+          if (m.cmd === 'hello') reply(hello);
+          if (m.cmd === 'getStatus') reply(status({}));
+          if (m.cmd === 'getSettings') reply({ ...baseSettings, killSwitch: true, locationShield: true });
+          if (m.cmd === 'getRules') reply({ rules: [], mode: 'all', localNamesDirect: true, activeScenario: null, revision: 1 });
+          if (m.cmd === 'exitInfo') reply({ ip: '198.51.100.1', country: 'DE', colo: 'FRA', latencyMs: 40, timezone: 'Europe/Berlin', language: 'en-US', acceptLanguage: 'en-US,en;q=0.9' });
+          if (m.cmd === 'connect') reply(status({ state: 'connecting', phase: 'starting', serverId: m.args.serverId }));
+          if (m.cmd === 'disconnect') reply(status({ state: 'disconnected' }));
+        };
+        ports.push(p);
+        return p;
+      },
+      lastError: () => undefined,
+      proxy: { set: async () => null, block: async () => null, clear: async () => undefined, controlProblem: async () => null },
+      webrtc: { apply: async (on) => void rtcLog.push(`webrtc:${on}`), problem: async () => null },
+      privacy: {
+        apply: async (plan) => void shieldLog.push(`apply:${plan.timezone}:${plan.locale}`),
+        clear: async () => void shieldLog.push('clear'),
+      },
+      session,
+      extensionVersion: '1.0.0',
+      broadcast: () => undefined,
+      setTimer: (cb, ms) => ({ cb, ms }),
+      clearTimer: () => undefined,
+    });
+    await privCtrl.start();
+    await tick();
+    await tick();
+    await privCtrl.request('connect', { serverId: 'de-1' });
+    ports[0].deliver({ event: 'status', status: connected(5555, 'de-1') });
+    for (let i = 0; i < 6; i++) await tick();
+    await privCtrl.idle();
+    expect(privCtrl.state.shield?.timezone).toBe('Europe/Berlin');
+    expect(shieldLog).toContain('apply:Europe/Berlin:en-US');
+
+    rtcLog.length = 0;
+    shieldLog.length = 0;
+    ports[0].deliver({ event: 'status', status: status({ state: 'error', error: { code: 'XRAY_FAILED', message: 'drop' } }) });
+    await privCtrl.idle();
+    expect(privCtrl.state.blocking).toBe(true);
+    expect(rtcLog).toContain('webrtc:true');
+    expect(shieldLog).toContain('apply:Europe/Berlin:en-US');
+    expect(shieldLog).not.toContain('clear');
+
+    shieldLog.length = 0;
+    await privCtrl.request('disconnect', {});
+    ports[0].deliver({ event: 'status', status: status({ state: 'disconnected' }) });
+    await privCtrl.idle();
+    expect(privCtrl.state.shield).toBeNull();
+    expect(shieldLog).toContain('clear');
   });
 });

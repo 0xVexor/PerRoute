@@ -94,8 +94,10 @@ public final class Json {
     }
 
     private static final class Parser {
+        private static final int MAX_DEPTH = 256;
         private final String text;
         private int pos;
+        private int depth;
         Parser(String text) { this.text = text == null ? "" : text; }
         boolean end() { return pos >= text.length(); }
         void space() { while (!end() && Character.isWhitespace(text.charAt(pos))) pos++; }
@@ -118,33 +120,46 @@ public final class Json {
             pos += token.length();
             return result;
         }
+        void enterContainer() {
+            if (++depth > MAX_DEPTH) throw error("Maximum JSON nesting depth exceeded");
+        }
         Map<String, Object> object() {
-            pos++;
-            Map<String, Object> map = new LinkedHashMap<>();
-            space();
-            if (!end() && text.charAt(pos) == '}') { pos++; return map; }
-            while (true) {
-                space();
-                if (end() || text.charAt(pos) != '"') throw error("Expected object key");
-                String key = string();
-                space();
-                if (end() || text.charAt(pos++) != ':') throw error("Expected ':'");
-                map.put(key, value());
+            enterContainer();
+            try {
+                pos++;
+                Map<String, Object> map = new LinkedHashMap<>();
                 space();
                 if (!end() && text.charAt(pos) == '}') { pos++; return map; }
-                if (end() || text.charAt(pos++) != ',') throw error("Expected ','");
+                while (true) {
+                    space();
+                    if (end() || text.charAt(pos) != '"') throw error("Expected object key");
+                    String key = string();
+                    space();
+                    if (end() || text.charAt(pos++) != ':') throw error("Expected ':'");
+                    map.put(key, value());
+                    space();
+                    if (!end() && text.charAt(pos) == '}') { pos++; return map; }
+                    if (end() || text.charAt(pos++) != ',') throw error("Expected ','");
+                }
+            } finally {
+                depth--;
             }
         }
         List<Object> array() {
-            pos++;
-            List<Object> list = new ArrayList<>();
-            space();
-            if (!end() && text.charAt(pos) == ']') { pos++; return list; }
-            while (true) {
-                list.add(value());
+            enterContainer();
+            try {
+                pos++;
+                List<Object> list = new ArrayList<>();
                 space();
                 if (!end() && text.charAt(pos) == ']') { pos++; return list; }
-                if (end() || text.charAt(pos++) != ',') throw error("Expected ','");
+                while (true) {
+                    list.add(value());
+                    space();
+                    if (!end() && text.charAt(pos) == ']') { pos++; return list; }
+                    if (end() || text.charAt(pos++) != ',') throw error("Expected ','");
+                }
+            } finally {
+                depth--;
             }
         }
         String string() {
@@ -165,7 +180,13 @@ public final class Json {
                     case 't' -> out.append('\t');
                     case 'u' -> {
                         if (pos + 4 > text.length()) throw error("Invalid unicode escape");
-                        out.append((char)Integer.parseInt(text.substring(pos, pos + 4), 16));
+                        int codeUnit = 0;
+                        for (int i = 0; i < 4; i++) {
+                            int digit = Character.digit(text.charAt(pos + i), 16);
+                            if (digit < 0) throw error("Invalid unicode escape");
+                            codeUnit = (codeUnit << 4) | digit;
+                        }
+                        out.append((char) codeUnit);
                         pos += 4;
                     }
                     default -> throw error("Invalid escape");

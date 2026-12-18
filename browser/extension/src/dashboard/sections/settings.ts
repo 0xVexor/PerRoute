@@ -69,14 +69,40 @@ export const settingsSection: Section = {
       ];
     }, () => [theme, autoSpeed, shortcuts, s()?.subscriptionUpdateHours, s()?.trafficStats, !!s()]);
 
-    const connection = region(h('section', { class: 'card' }), () => [
-      h('h2', { text: 'Connection' }),
-      line('Connect when the browser starts', 'Reconnects to the last server.', sw('autoConnect', 'Connect when the browser starts')),
-      line('Fastest server on connect', 'Tests the best servers and connects to the fastest.', sw('fastestOnConnect', 'Fastest server on connect')),
-      line('Automatic failover', 'Move to a working server when the current one stops responding.', sw('autoFailover', 'Automatic failover')),
-      line('Kill switch', 'If the tunnel drops, tunnel sites stay offline until it is back. Direct sites keep working.', sw('killSwitch', 'Kill switch')),
-      line('WebRTC protection', 'Stops WebRTC from revealing your real address while connected.', sw('webrtcProtection', 'WebRTC protection')),
-    ], () => [s()?.autoConnect, s()?.fastestOnConnect, s()?.autoFailover, s()?.killSwitch, s()?.webrtcProtection, !!s()]);
+    const tzOpts: [string, string][] = [
+      ['auto', 'Auto (match server)'],
+      ['UTC', 'UTC'],
+      ['America/New_York', 'US East (America/New_York)'],
+      ['America/Chicago', 'US Central (America/Chicago)'],
+      ['America/Los_Angeles', 'US West (America/Los_Angeles)'],
+      ['America/Toronto', 'Canada (America/Toronto)'],
+      ['Europe/London', 'UK (Europe/London)'],
+      ['Europe/Berlin', 'Germany (Europe/Berlin)'],
+      ['Europe/Amsterdam', 'Netherlands (Europe/Amsterdam)'],
+      ['Europe/Paris', 'France (Europe/Paris)'],
+      ['Europe/Stockholm', 'Sweden (Europe/Stockholm)'],
+      ['Europe/Helsinki', 'Finland (Europe/Helsinki)'],
+      ['Europe/Istanbul', 'Turkey (Europe/Istanbul)'],
+      ['Asia/Dubai', 'UAE (Asia/Dubai)'],
+      ['Asia/Singapore', 'Singapore (Asia/Singapore)'],
+      ['Asia/Tokyo', 'Japan (Asia/Tokyo)'],
+      ['Australia/Sydney', 'Australia (Australia/Sydney)'],
+    ];
+    const currentTz = () => s()?.timezoneOverride ?? 'auto';
+    const connection = region(h('section', { class: 'card' }), () => {
+      const tz = currentTz();
+      const opts = tzOpts.some(([v]) => v === tz) ? tzOpts : [...tzOpts, [tz, tz] as [string, string]];
+      return [
+        h('h2', { text: 'Connection' }),
+        line('Connect when the browser starts', 'Reconnects to the last server.', sw('autoConnect', 'Connect when the browser starts')),
+        line('Fastest server on connect', 'Tests the best servers and connects to the fastest.', sw('fastestOnConnect', 'Fastest server on connect')),
+        line('Automatic failover', 'Move to a working server when the current one stops responding.', sw('autoFailover', 'Automatic failover')),
+        line('Kill switch', 'If the tunnel drops, tunnel sites stay offline until it is back. Direct sites keep working.', sw('killSwitch', 'Kill switch')),
+        line('WebRTC protection', 'Stops WebRTC from revealing your real address while connected.', sw('webrtcProtection', 'WebRTC protection')),
+        line('Location & timezone shield', 'Matches browser timezone and language to your server and blocks geolocation and DNS prefetch leaks.', sw('locationShield', 'Location & timezone shield')),
+        line('Browser timezone', 'Follows the exit server automatically, or pin a specific IANA zone while connected.', select(opts, tz, (v) => void save({ timezoneOverride: v }), { disabled: !s() || s()?.locationShield === false, ariaLabel: 'Browser timezone' })),
+      ];
+    }, () => [s()?.autoConnect, s()?.fastestOnConnect, s()?.autoFailover, s()?.killSwitch, s()?.webrtcProtection, s()?.locationShield, s()?.timezoneOverride, !!s()]);
 
     // ---------------------------------------------------------------- local proxy for other apps
     const httpPort = h('input', { type: 'number', attrs: { min: '1024', max: '65535' }, style: { width: '110px' }, ariaLabel: 'HTTP port' });

@@ -9,6 +9,14 @@ export type RuntimeState =
   | { kind: 'incompatible'; message: string }
   | { kind: 'crashed'; message: string; retryInMs: number | null };
 
+export interface ShieldStatus {
+  timezone: string;
+  locale: string;
+  acceptLanguage: string;
+  country?: string;
+  colo?: string;
+}
+
 export interface AppState {
   runtime: RuntimeState;
   /** Latest status from the helper (null until the first status arrives). */
@@ -19,6 +27,8 @@ export interface AppState {
   browserProxied: boolean;
   /** True while the kill switch keeps tunnel sites offline (the tunnel is down but wanted). */
   blocking: boolean;
+  /** Active Location Shield state (timezone/locale/geolocation) while protected, or null when idle. */
+  shield: ShieldStatus | null;
   /** The helper's settings (null until loaded). */
   settings: Settings | null;
   /** Site rules, for the toolbar badge and the request inspector. */

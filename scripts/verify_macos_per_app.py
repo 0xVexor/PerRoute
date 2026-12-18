@@ -24,8 +24,11 @@ LIMIT = 64 * 1024 * 1024
 def verified_archive(path, architecture):
     if path.is_symlink() or not path.is_file() or path.stat().st_size > LIMIT:
         raise ValueError('Expected a bounded regular official archive')
+    hasher = hashlib.sha256()
     with path.open('rb') as source:
-        digest = hashlib.file_digest(source, 'sha256').hexdigest()
+        for chunk in iter(lambda: source.read(1024 * 1024), b''):
+            hasher.update(chunk)
+    digest = hasher.hexdigest()
     if digest != DIGESTS[architecture]:
         raise ValueError('Pinned sing-box archive digest does not match')
 

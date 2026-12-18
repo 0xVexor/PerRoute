@@ -38,6 +38,7 @@ function copyStatic() {
 const options = {
   entryPoints: {
     background: join(ext, 'src/background/service-worker.ts'),
+    'location-shield': join(ext, 'src/content/location-shield.ts'),
     popup: join(ext, 'src/popup/popup.ts'),
     dashboard: join(ext, 'src/dashboard/dashboard.ts'),
   },

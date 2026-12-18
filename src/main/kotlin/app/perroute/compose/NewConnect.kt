@@ -120,6 +120,9 @@ private fun NewConnectColumn(shell: Shell, view: ConnectionView, modifier: Modif
                     Text("Local proxy endpoints", color = Muted, fontSize = 12.5.sp)
                     Spacer(Modifier.height(8.dp))
                     ProxyEndpoints(shell, Modifier.fillMaxWidth())
+                } else if (shell.connected) {
+                    Spacer(Modifier.height(18.dp))
+                    CliShieldEnvCopy(shell, Modifier.fillMaxWidth())
                 }
             }
             Column {

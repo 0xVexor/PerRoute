@@ -202,6 +202,8 @@ pub struct SettingsUpdate {
     pub traffic_stats: Option<bool>,
     pub kill_switch: Option<bool>,
     pub webrtc_protection: Option<bool>,
+    pub location_shield: Option<bool>,
+    pub timezone_override: Option<String>,
     pub auto_connect: Option<bool>,
     pub subscription_update_hours: Option<u32>,
 }
@@ -684,6 +686,14 @@ impl Core {
             if let Some(v) = p.traffic_stats { s.traffic_stats = v; }
             if let Some(v) = p.kill_switch { s.kill_switch = v; }
             if let Some(v) = p.webrtc_protection { s.webrtc_protection = v; }
+            if let Some(v) = p.location_shield { s.location_shield = v; }
+            if let Some(ref tz) = p.timezone_override {
+                let trimmed = tz.trim();
+                if !crate::core::geo::valid_timezone_setting(trimmed) {
+                    return Err(StoreError::Invalid("Invalid timezone setting".into()));
+                }
+                s.timezone_override = if trimmed.eq_ignore_ascii_case("auto") { "auto".into() } else { trimmed.to_string() };
+            }
             if let Some(v) = p.auto_connect { s.auto_connect = v; }
             if let Some(v) = p.subscription_update_hours {
                 if v > 24 * 30 {

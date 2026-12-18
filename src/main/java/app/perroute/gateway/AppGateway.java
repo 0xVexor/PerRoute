@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
 
@@ -318,7 +319,7 @@ public final class AppGateway implements AutoCloseable {
             toClient.flush();
             connection.opened();
 
-            InetSocketAddress[] clientAddress = new InetSocketAddress[1];
+            AtomicReference<InetSocketAddress> clientAddress = new AtomicReference<>();
             Set<String> destinations = new HashSet<>();
             Thread outgoing = Thread.ofVirtual().name("perroute-gateway-udp-up").start(() -> {
                 byte[] buffer = new byte[65_535];
@@ -328,7 +329,7 @@ public final class AppGateway implements AutoCloseable {
                         packet.setLength(buffer.length);
                         udpClient.receive(packet);
                         if (!packet.getAddress().isLoopbackAddress()) continue;
-                        clientAddress[0] = (InetSocketAddress) packet.getSocketAddress();
+                        clientAddress.set((InetSocketAddress) packet.getSocketAddress());
                         UdpHeader header = UdpHeader.parse(buffer, packet.getLength());
                         if (header == null || header.fragment() != 0) continue;
                         if (destinations.size() < 1_024 && destinations.add(header.host() + ":" + header.port())) {
@@ -352,11 +353,12 @@ public final class AppGateway implements AutoCloseable {
                     while (true) {
                         packet.setLength(buffer.length);
                         udpUpstream.receive(packet);
-                        if (!upstreamTarget.equals(packet.getSocketAddress()) || clientAddress[0] == null) continue;
+                        InetSocketAddress replyTarget = clientAddress.get();
+                        if (!upstreamTarget.equals(packet.getSocketAddress()) || replyTarget == null) continue;
                         UdpHeader header = UdpHeader.parse(buffer, packet.getLength());
                         int payload = packet.getLength() - (header == null ? 0 : header.length());
                         channel.download.acquire(packet.getLength());
-                        udpClient.send(new DatagramPacket(buffer, packet.getLength(), clientAddress[0]));
+                        udpClient.send(new DatagramPacket(buffer, packet.getLength(), replyTarget));
                         connection.addDownload(payload, System.currentTimeMillis());
                         channel.downloadTotal.add(payload);
                     }

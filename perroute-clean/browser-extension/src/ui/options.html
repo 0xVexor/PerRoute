@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Egress — Zero-Leak Dashboard</title>
+  <link rel="icon" type="image/png" href="../icons/icon-32.png" />
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <main>
+    <aside>
+      <div class="aside-brand">
+        <svg width="26" height="26" viewBox="0 0 30 30" aria-hidden="true">
+          <path fill="var(--lime)" d="M2 9L9 2H27L22 9H2ZM2 11H23L18.5 17.5H10V21.5H27L22 28H8L2 22Z"/>
+        </svg>
+        <span class="brand-name">Egress</span>
+        <span class="ver-pill">beta-1.0</span>
+      </div>
+
+      <button id="sideConnPill" class="side-conn-card" type="button">
+        <span id="sideConnDot" class="live-dot" aria-hidden="true"></span>
+        <span class="side-conn-meta">
+          <span id="sideConnTitle" class="side-conn-title">Not protected</span>
+          <span id="sideConnSub" class="side-conn-sub">Local network · Direct</span>
+        </span>
+      </button>
+
+      <div class="nav-group">
+        <span class="nav-cap">DASHBOARD</span>
+        <button id="navOverview" class="nav-btn selected" type="button" data-page="overview">
+          <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span class="nav-lbl">Overview</span>
+        </button>
+
+        <button id="navServers" class="nav-btn" type="button" data-page="servers">
+          <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>
+          <span class="nav-lbl">Servers</span>
+          <span id="navServerCount" class="nav-badge mono">0</span>
+        </button>
+
+        <button id="navSubs" class="nav-btn" type="button" data-page="subs">
+          <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>
+          <span class="nav-lbl">Subscriptions</span>
+          <span id="navSubCount" class="nav-badge mono">0</span>
+        </button>
+      </div>
+
+      <div class="nav-group">
+        <span class="nav-cap">SHIELD &amp; RULES</span>
+        <button id="navRules" class="nav-btn" type="button" data-page="rules">
+          <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg>
+          <span class="nav-lbl">Site rules</span>
+          <span id="navModeBadge" class="nav-badge is-lime">ALL</span>
+        </button>
+
+        <button id="navAudit" class="nav-btn" type="button" data-page="audit">
+          <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span class="nav-lbl">Leak Audit</span>
+          <span id="navAuditDot" class="nav-dot" aria-hidden="true"></span>
+        </button>
+
+        <button id="navSettings" class="nav-btn" type="button" data-page="settings">
+          <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span class="nav-lbl">Settings</span>
+        </button>
+      </div>
+
+      <div class="aside-footer">
+        <button id="openImportBtn" class="primary aside-import-btn" type="button">
+          <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>Add Connection</span>
+        </button>
+        <div class="aside-status-foot" id="headerStatusText">created by vexor</div>
+      </div>
+    </aside>
+
+    <section>
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle">Overview</h1>
+          <p id="pageSubTitle" class="topbar-sub">Real-time browser shield &amp; exit routing telemetry</p>
+        </div>
+        <div class="sync-chip">
+          <span class="sync-dot" aria-hidden="true"></span>
+          <span>Live synced with Popup</span>
+        </div>
+      </header>
+
+      <div id="globalBanner" class="notice hidden" role="status" aria-live="polite"></div>
+
+      <!-- PAGE 1: OVERVIEW -->
+      <div id="pageOverview" class="page-stack">
+        <article id="heroSection" class="hero hero-luxury">
+          <svg id="heroWorldMap" class="terrain" viewBox="0 0 356 178" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+          <div class="row hero-top">
+            <div class="hero-status-stack">
+              <div class="status-pill">
+                <span id="heroLiveDot" class="live-dot" aria-hidden="true"></span>
+                <span id="heroSpinner" class="status-spinner hidden" aria-hidden="true"></span>
+                <span id="heroStatusChip">STANDBY</span>
+              </div>
+              <strong id="heroStatusLabel">Not protected</strong>
+              <div class="hero-meta">
+                <code id="heroTimer" class="hidden">00:00:00</code>
+                <span class="hero-sub" id="heroSubStatus">Local network · Direct</span>
+              </div>
+            </div>
+            <button id="heroSwitch" role="switch" aria-checked="false" aria-label="Toggle connection" type="button"><i></i></button>
+          </div>
+          <em id="heroDestCode" class="hidden">AMS</em>
+
+          <button id="heroLocationBtn" class="location" type="button">
+            <span class="loc-left">
+              <span id="heroFlag" class="flag-badge" aria-hidden="true"></span>
+              <span class="srv-meta">
+                <span class="srv-title" id="heroLocationName">Select location</span>
+                <span class="srv-sub" id="heroLocationSub">Choose an exit server</span>
+              </span>
+            </span>
+            <span class="loc-right">
+              <span id="heroLatencyPill" class="lat-pill mono">
+                <span class="lat-dot" aria-hidden="true"></span>
+                <span id="heroLatency">—</span>
+              </span>
+              <svg class="lucide" style="width:15px;height:15px;" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+          </button>
+        </article>
+
+        <div class="ov-dock">
+          <div class="ov-tile">
+            <div class="ov-tile-head">
+              <span class="ov-tile-label">
+                <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+                <span>EXIT ROUTE</span>
+              </span>
+              <button id="ovServersLinkBtn" class="ov-link-btn" type="button">All servers &rarr;</button>
+            </div>
+            <div class="ov-tile-body">
+              <div id="telExitVal" class="ov-tile-val mono">&mdash;</div>
+              <div id="telExitSub" class="ov-tile-sub">Local network bypass</div>
+            </div>
+            <div class="ov-tile-actions ov-actions-2">
+              <button id="ovPingBtn" class="ov-action-pill" type="button">
+                <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/></svg>
+                <span>Ping All</span>
+              </button>
+              <button id="ovFastestBtn" class="ov-action-pill" type="button">
+                <svg class="lucide lucide-zap" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span>Fastest</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="ov-tile">
+            <div class="ov-tile-head">
+              <span class="ov-tile-label">
+                <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg>
+                <span>ROUTING</span>
+              </span>
+              <button id="ovRulesLinkBtn" class="ov-link-btn" type="button">Site Rules &rarr;</button>
+            </div>
+            <div class="ov-tile-body">
+              <div class="seg-pill seg-luxury" role="group" aria-label="Default routing mode">
+                <button id="ovModeAllBtn" type="button">All via VPN</button>
+                <button id="ovModeSplitBtn" type="button">Split only</button>
+              </div>
+              <div id="telPolicySub" class="ov-tile-sub">0 Direct exceptions</div>
+            </div>
+            <div class="ov-tile-actions ov-actions-1">
+              <button id="ovAddRuleBtn" class="ov-action-pill" type="button">+ Add Site Rule</button>
+            </div>
+          </div>
+
+          <div class="ov-tile">
+            <div class="ov-tile-head">
+              <span class="ov-tile-label">
+                <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <span>PROTECTION</span>
+              </span>
+              <button id="telAuditCard" class="ov-link-btn" type="button">Leak Audit &rarr;</button>
+            </div>
+            <div class="ov-tile-body">
+              <div id="telAuditVal" class="ov-tile-val">Ready to Shield</div>
+              <div id="telAuditSub" class="ov-tile-sub">Timezone &amp; WebRTC guard armed</div>
+            </div>
+            <div class="ov-tile-actions ov-actions-2">
+              <button id="ovKillSwitchBtn" class="ov-action-pill" type="button">Kill Switch</button>
+              <button id="ovGuardActionBtn" class="ov-action-pill" type="button">Run Leak Check</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PAGE 2: SERVERS -->
+      <div id="pageServers" class="page-stack hidden">
+        <div class="srv-shell">
+          <div class="srv-toolbar">
+            <div class="search-wrap grow">
+              <svg class="lucide search-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="srvSearch" type="text" spellcheck="false" autocomplete="off" placeholder="Search country, city, protocol, or hostname…" />
+            </div>
+            <div class="srv-toolbar-actions">
+              <button id="srvFavFilterBtn" class="btn-sm toggle-filter" type="button">Favorites</button>
+              <button id="srvPingBtn" class="btn-sm" type="button">
+                <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/></svg>
+                <span>Ping all</span>
+              </button>
+              <button id="srvFastestBtn" class="btn-sm" type="button">
+                <svg class="lucide lucide-zap" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span>Fastest</span>
+              </button>
+              <button id="srvImportBtn" class="btn-sm is-lime" type="button">+ Add server</button>
+            </div>
+          </div>
+          <div id="srvList" class="srv-list"></div>
+          <p id="srvNoServersMsg" class="empty-msg hidden">No servers match your search.</p>
+        </div>
+      </div>
+
+      <!-- PAGE 3: SUBSCRIPTIONS -->
+      <div id="pageSubs" class="page-stack hidden">
+        <article class="subs-toolbar-card">
+          <div class="card-head subs-head">
+            <div class="card-head-title">
+              <h2>Subscription profiles</h2>
+              <p>Track data quota, expiration countdown, active status, and auto-sync intervals.</p>
+            </div>
+            <div class="card-head-actions">
+              <button id="refreshSubsBtn" class="btn-sm" type="button">
+                <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+                <span>Sync all</span>
+              </button>
+              <button id="addSubBtn" class="primary" type="button">
+                <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span>Add subscription</span>
+              </button>
+            </div>
+          </div>
+          <div class="subs-sync-row">
+            <div class="srv-meta grow">
+              <span class="srv-title">Automatic background sync</span>
+              <span class="srv-sub">Refreshes enabled subscriptions and updates quota every 12 hours</span>
+            </div>
+            <button id="autoRefreshSwitch" role="switch" aria-checked="true" aria-label="Automatic background sync" type="button"><i></i></button>
+          </div>
+        </article>
+
+        <div id="subsList" class="subs-grid"></div>
+
+        <article id="subsEmptyState" class="empty-card hidden">
+          <h3>No subscriptions added yet</h3>
+          <p>Paste an HTTPS or ssconf:// subscription URL to manage server lists, traffic usage, and expiration dates.</p>
+          <button id="subsEmptyAddBtn" class="primary" type="button" style="width:auto; align-self:center; padding:0 20px;">Add subscription</button>
+        </article>
+      </div>
+
+      <!-- PAGE 4: SITE RULES -->
+      <div id="pageRules" class="page-stack hidden">
+        <article>
+          <div class="card-head">
+            <h2>
+              <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg>
+              <span>Site rules</span>
+            </h2>
+            <div class="card-head-actions">
+              <button id="exportSitesBtn" class="btn-sm" type="button">Export JSON</button>
+              <button id="importSitesBtn" class="btn-sm" type="button">Import JSON</button>
+              <input id="importSitesFile" type="file" accept="application/json,.json" class="hidden" />
+              <button id="rulesAddBtn" class="btn-sm is-lime" type="button">Add site</button>
+            </div>
+          </div>
+
+          <div class="rules-policy-card">
+            <div class="rules-policy-head">
+              <span class="micro-cap">DEFAULT ROUTING POLICY</span>
+              <div class="seg-pill" role="group" aria-label="Default routing mode">
+                <button id="rulesModeAllBtn" type="button">All via VPN</button>
+                <button id="rulesModeSplitBtn" type="button">Split only</button>
+              </div>
+            </div>
+            <p id="rulesModeHint" class="rules-mode-hint">All browser traffic uses VPN. Add Direct exceptions below.</p>
+          </div>
+
+          <div class="presets" id="presetBar"></div>
+
+          <div class="search-wrap">
+            <svg class="lucide search-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="rulesSearch" type="text" spellcheck="false" autocomplete="off" placeholder="Filter rules…" />
+          </div>
+          <div id="rulesList" class="stack-sm"></div>
+          <p id="rulesNoMsg" class="empty-msg hidden">No rules added yet.</p>
+        </article>
+      </div>
+
+      <!-- PAGE 5: LEAK AUDIT -->
+      <div id="pageAudit" class="page-stack hidden">
+        <article id="auditVerdictCard" class="audit-hero-card">
+          <div class="audit-hero-left">
+            <span id="auditVerdictBadge" class="audit-hero-badge">READY</span>
+            <div>
+              <h2 id="auditVerdictTitle">Zero-Leak Audit</h2>
+              <p id="auditVerdictSub">Run a live probe to verify exit IP, DNS resolver, timezone, locale, and WebRTC ICE exposure.</p>
+            </div>
+          </div>
+          <button id="selfTestBtn" class="primary" type="button" style="width:auto; min-width:170px;">Run leak check</button>
+        </article>
+
+        <div class="audit-compare-grid">
+          <div class="tel-card">
+            <span class="micro-cap">TUNNEL VS DIRECT IP</span>
+            <span id="auditCompIpVal" class="tel-val mono">—</span>
+            <span id="auditCompIpSub" class="tel-sub">Run check to compare</span>
+          </div>
+          <div class="tel-card">
+            <span class="micro-cap">DNS RESOLVER</span>
+            <span id="auditCompDnsVal" class="tel-val">—</span>
+            <span id="auditCompDnsSub" class="tel-sub">Remote SOCKS5h / proxyDNS</span>
+          </div>
+          <div class="tel-card">
+            <span class="micro-cap">BROWSER IDENTITY</span>
+            <span id="auditCompIdVal" class="tel-val mono">—</span>
+            <span id="auditCompIdSub" class="tel-sub">Spoofed TZ &amp; WebRTC guard</span>
+          </div>
+        </div>
+
+        <article>
+          <h2>Verification checks</h2>
+          <div id="selfTestScorecard" class="audit-list"></div>
+          <p id="auditEmptyHint" class="empty-msg">No audit results yet — click "Run leak check" above.</p>
+
+          <details class="tech-drawer">
+            <summary>Technical details &amp; raw diagnostic log</summary>
+            <div class="drawer-body">
+              <div class="row" style="justify-content:flex-end;">
+                <button id="copyAuditLogBtn" class="btn-sm" type="button">Copy report</button>
+              </div>
+              <pre id="selfTestOut" class="log mono"></pre>
+            </div>
+          </details>
+        </article>
+      </div>
+
+      <!-- PAGE 6: SETTINGS -->
+      <div id="pageSettings" class="page-stack hidden">
+        <div class="settings-shell">
+          <div class="settings-bar">
+            <div class="settings-bar-meta">
+              <span class="settings-bar-title">Privacy Shields &amp; Engine</span>
+              <span id="helperStatusPill" class="audit-pill WARN">Checking…</span>
+            </div>
+            <div class="settings-bar-actions">
+              <button id="resetSettingsBtn" class="ov-link-btn" type="button" title="Reset shields and ports to defaults">Reset defaults</button>
+              <button id="saveShieldsBtn" class="btn-sm shield-sync-btn" type="button">Auto-saved</button>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div class="settings-eyebrow">BROWSER PRIVACY SHIELDS</div>
+            <div class="settings-group">
+              <div class="settings-row">
+                <div class="settings-row-meta">
+                  <span id="lblShTz" class="settings-row-title">Timezone &amp; Date Spoofing</span>
+                  <span class="settings-row-sub">Matches Intl, Date, and Web Workers to exit country</span>
+                </div>
+                <button id="shTimezone" role="switch" aria-checked="true" aria-labelledby="lblShTz" type="button"><i></i></button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-meta">
+                  <span id="lblShLocale" class="settings-row-title">Locale &amp; HTTP Headers</span>
+                  <span class="settings-row-sub">Aligns browser language and Accept-Language headers</span>
+                </div>
+                <button id="shLocale" role="switch" aria-checked="true" aria-labelledby="lblShLocale" type="button"><i></i></button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-meta">
+                  <span id="lblShWebrtc" class="settings-row-title">WebRTC IP Guard</span>
+                  <span class="settings-row-sub">Disables non-proxied UDP and scrubs local ICE leaks</span>
+                </div>
+                <button id="shWebrtc" role="switch" aria-checked="true" aria-labelledby="lblShWebrtc" type="button"><i></i></button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-meta">
+                  <span id="lblShGeo" class="settings-row-title">Geolocation &amp; Permissions Lock</span>
+                  <span class="settings-row-sub">Denies browser GPS/Wi-Fi location APIs on protected tabs</span>
+                </div>
+                <button id="shGeo" role="switch" aria-checked="true" aria-labelledby="lblShGeo" type="button"><i></i></button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-meta">
+                  <span id="lblShDns" class="settings-row-title">Disable DNS Prefetch</span>
+                  <span class="settings-row-sub">Prevents background pre-resolve DNS queries outside VPN</span>
+                </div>
+                <button id="shDns" role="switch" aria-checked="true" aria-labelledby="lblShDns" type="button"><i></i></button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-meta">
+                  <span id="lblShKill" class="settings-row-title">Fail-Closed Kill Switch</span>
+                  <span class="settings-row-sub">Blocks tunnelled sites if proxy or Helper disconnects</span>
+                </div>
+                <button id="shKillSwitch" role="switch" aria-checked="true" aria-labelledby="lblShKill" type="button"><i></i></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div class="settings-eyebrow">CONNECTION ENGINE</div>
+            <div class="settings-group">
+              <div class="settings-row">
+                <div class="settings-row-meta">
+                  <span class="settings-row-title">Engine Mode</span>
+                  <span id="engineModeHint" class="settings-row-sub">Uses the local Helper daemon for VLESS, VMess, Trojan, SS, and subscriptions</span>
+                </div>
+                <div class="seg-pill" role="group" aria-label="Connection engine mode">
+                  <button id="engineHelperBtn" type="button">Egress Helper</button>
+                  <button id="engineProxyBtn" type="button">Direct Proxy</button>
+                </div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-meta">
+                  <label for="fallbackCountry" class="settings-row-title">Fallback Exit Region</label>
+                  <span class="settings-row-sub">Auto-detected from live exit IP after connect</span>
+                </div>
+                <select id="fallbackCountry" class="settings-select"></select>
+              </div>
+              <div id="standaloneConfigWrap" class="settings-row hidden">
+                <div class="settings-row-meta">
+                  <label for="optProxyEndpoint" class="settings-row-title">Direct Proxy Endpoint</label>
+                  <span class="settings-row-sub">SOCKS5, HTTP, or HTTPS endpoint</span>
+                </div>
+                <div class="settings-inline-input">
+                  <input id="optProxyEndpoint" type="text" class="mono" spellcheck="false" autocomplete="off" placeholder="127.0.0.1:10808" />
+                  <button id="saveConnBtn" class="btn-sm is-lime" type="button">Save proxy</button>
+                </div>
+              </div>
+              <div id="helperConfigWrap" class="settings-row">
+                <div class="settings-row-meta">
+                  <span class="settings-row-title">Egress Helper Pairing</span>
+                  <span class="settings-row-sub">Reconnect or re-pair browser extension with local desktop engine</span>
+                </div>
+                <div class="settings-inline-actions">
+                  <button id="wakeHelperBtn" class="btn-sm" type="button">Start Helper</button>
+                  <button id="autoPairBtn" class="btn-sm is-lime" type="button">Auto-pair host</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div class="settings-eyebrow">ISOLATED BROWSER &amp; PERMISSIONS</div>
+            <div class="settings-tools-row settings-tools-3">
+              <button id="openExtPermBtn" class="settings-tool-pill" type="button">
+                <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <span>Incognito access</span>
+              </button>
+              <button id="launchCleanBrowserBtn" class="settings-tool-pill" type="button">
+                <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" x2="21" y1="14" y2="3"/></svg>
+                <span>Clean profile</span>
+              </button>
+              <button id="relaunchBrowserBtn" class="settings-tool-pill is-lime" type="button" title="Restart browser with synced exit timezone &amp; Worker isolation">
+                <svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+                <span>Relaunch shielded</span>
+              </button>
+            </div>
+          </div>
+
+          <details class="tech-drawer settings-drawer-lux">
+            <summary>
+              <span>Advanced network ports &amp; local pairing token</span>
+              <span class="drawer-chevron" aria-hidden="true">
+                <svg class="lucide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </span>
+            </summary>
+            <div class="drawer-body">
+              <div class="fields-2">
+                <div class="field">
+                  <label for="controlPort">Control port</label>
+                  <input id="controlPort" type="number" min="1" max="65535" />
+                </div>
+                <div class="field">
+                  <label for="socksPort">SOCKS5 port</label>
+                  <input id="socksPort" type="number" min="1" max="65535" />
+                </div>
+                <div class="field">
+                  <label for="httpPort">HTTP port</label>
+                  <input id="httpPort" type="number" min="1" max="65535" />
+                </div>
+                <div class="field">
+                  <label for="tokenInput">Local API token</label>
+                  <input id="tokenInput" type="password" class="mono" autocomplete="off" placeholder="pr_…" />
+                </div>
+              </div>
+              <div class="engine-footer">
+                <span class="srv-sub">Localhost loopbacks only</span>
+                <button id="savePortsBtn" class="btn-sm is-lime" type="button">Apply ports &amp; token</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="importDialog">
+    <form method="dialog">
+      <h2>Add server or subscription</h2>
+      <p>Paste vless://, vmess://, trojan://, ss:// links, an https:// / ssconf:// subscription URL, or a direct proxy.</p>
+      <textarea id="importInput" rows="4" class="mono" spellcheck="false" autocomplete="off" placeholder="vless://…, https://sub…, or 127.0.0.1:10808"></textarea>
+      <footer>
+        <button id="importCancelBtn" type="button">Cancel</button>
+        <button id="importSaveBtn" type="button">Save</button>
+        <button id="importConnectBtn" class="primary" type="button">Save &amp; Connect</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="addRuleDialog">
+    <form id="addRuleForm">
+      <h2>Add site rule</h2>
+      <div class="field">
+        <label for="addRuleInput">Domain hostname</label>
+        <input id="addRuleInput" type="text" class="mono" spellcheck="false" autocomplete="off" required placeholder="e.g. bank.ir" />
+      </div>
+      <footer>
+        <button id="addRuleCancelBtn" type="button">Cancel</button>
+        <button id="addRuleConfirmBtn" class="primary" type="submit">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="editSubDialog">
+    <form id="editSubForm">
+      <h2>Edit subscription</h2>
+      <input id="editSubOrigUrl" type="hidden" />
+      <div class="field">
+        <label for="editSubName">Display name</label>
+        <input id="editSubName" type="text" spellcheck="false" autocomplete="off" placeholder="e.g. Primary VIP Plan" />
+      </div>
+      <div class="field">
+        <label for="editSubUrl">Subscription URL</label>
+        <input id="editSubUrl" type="text" class="mono" spellcheck="false" autocomplete="off" required placeholder="https://… or ssconf://…" />
+      </div>
+      <div class="row item">
+        <span id="lblEditSubEnabled">Enabled (include in Sync all)</span>
+        <button id="editSubEnabled" role="switch" aria-checked="true" aria-labelledby="lblEditSubEnabled" type="button"><i></i></button>
+      </div>
+      <div class="row item">
+        <span id="lblEditSubAuto">Auto-refresh interval updates</span>
+        <button id="editSubAutoUpdate" role="switch" aria-checked="true" aria-labelledby="lblEditSubAuto" type="button"><i></i></button>
+      </div>
+      <div class="row item">
+        <span id="lblEditSubRefresh">Re-sync immediately on save</span>
+        <button id="editSubRefreshNow" role="switch" aria-checked="false" aria-labelledby="lblEditSubRefresh" type="button"><i></i></button>
+      </div>
+      <footer>
+        <button id="editSubCancelBtn" type="button">Cancel</button>
+        <button id="editSubSaveBtn" class="primary" type="submit">Save changes</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="removeSubDialog">
+    <form id="removeSubForm">
+      <h2>Remove subscription</h2>
+      <p id="removeSubPrompt">Are you sure you want to remove this subscription?</p>
+      <input id="removeSubUrl" type="hidden" />
+      <div class="row item">
+        <span id="lblRemoveSubServers">Also remove servers imported from this subscription</span>
+        <button id="removeSubWithServers" role="switch" aria-checked="true" aria-labelledby="lblRemoveSubServers" type="button"><i></i></button>
+      </div>
+      <footer>
+        <button id="removeSubCancelBtn" type="button">Cancel</button>
+        <button id="removeSubConfirmBtn" class="danger-btn" type="submit">Remove</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <output id="toastOut" class="hidden" aria-live="polite"></output>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

@@ -110,7 +110,7 @@ public final class XrayConfigGenerator {
         rules.addAll(applicationRules(groups));
         enableStats(root, inbounds, rules, runtimeControl);
         Map<String, Object> routing = map();
-        routing.put("domainStrategy", "IPIfNonMatch");
+        routing.put("domainStrategy", "AsIs");
         routing.put("rules", rules);
         mergeCustomSections(root, routing, customs);
         root.put("routing", routing);
@@ -786,7 +786,7 @@ public final class XrayConfigGenerator {
         } else {
             rules.add(targetRule(profileTarget, "perroute-fallback-profile"));
         }
-        routing.put("domainStrategy", routing.getOrDefault("domainStrategy", "IPIfNonMatch"));
+        routing.put("domainStrategy", routing.getOrDefault("domainStrategy", "AsIs"));
         routing.put("rules", rules);
         return Json.stringify(root) + System.lineSeparator();
     }
@@ -833,7 +833,7 @@ public final class XrayConfigGenerator {
         rules.addAll(customRules(applicationPaths, routeRules, directTag, groups, blockTag));
         rules.addAll(applicationRules(groups));
         enableStats(root, inbounds, rules, runtimeControl);
-        routing.put("domainStrategy", routing.getOrDefault("domainStrategy", "IPIfNonMatch"));
+        routing.put("domainStrategy", routing.getOrDefault("domainStrategy", "AsIs"));
         routing.put("rules", rules);
         mergeCustomSections(root, routing, customs);
         root.put("routing", routing);
@@ -1047,7 +1047,7 @@ public final class XrayConfigGenerator {
                 "ruleTag", "fallback"));
 
         Map<String, Object> routing = map();
-        routing.put("domainStrategy", "IPIfNonMatch");
+        routing.put("domainStrategy", "AsIs");
         routing.put("rules", rules);
         return routing;
     }

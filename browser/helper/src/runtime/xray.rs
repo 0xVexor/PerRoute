@@ -97,19 +97,18 @@ impl Proc {
         let r = {
             use std::process::{Command, Stdio};
             #[cfg(target_os = "macos")]
-            // MANDATORY: never run Xray outside the sandbox.
-            if let Err(e) = crate::platform::macsandbox::usable(xray) {
-                drop(guard);
-                return Err(format!("runtime security check failed: the macOS sandbox is unavailable ({e})"));
-            }
-            let mut c = match crate::platform::macsandbox::usable(xray) {
-                Ok(()) => {
-                    let mut c = Command::new(crate::platform::macsandbox::SANDBOX_EXEC);
-                    // Canonical path: the profile allows exec of exactly this file.
-                    c.arg("-p").arg(crate::platform::macsandbox::profile(xray, &crate::platform::paths::home_dir())).arg(std::fs::canonicalize(xray).unwrap_or_else(|_| xray.to_path_buf()));
-                    c
+            let mut c = {
+                // MANDATORY: never run Xray outside the sandbox.
+                if let Err(e) = crate::platform::macsandbox::usable(xray) {
+                    drop(guard);
+                    return Err(format!("runtime security check failed: the macOS sandbox is unavailable ({e})"));
                 }
-                Err(_) => unreachable!("checked above"),
+                let mut c = Command::new(crate::platform::macsandbox::SANDBOX_EXEC);
+                // Canonical path: the profile allows exec of exactly this file.
+                c.arg("-p")
+                    .arg(crate::platform::macsandbox::profile(xray, &crate::platform::paths::home_dir()))
+                    .arg(std::fs::canonicalize(xray).unwrap_or_else(|_| xray.to_path_buf()));
+                c
             };
             #[cfg(not(target_os = "macos"))]
             let mut c = Command::new(xray);

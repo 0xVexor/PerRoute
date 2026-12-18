@@ -23,6 +23,7 @@ namespace PerRouteRecovery
     internal static class Program
     {
         internal const string ProxyKey = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+        internal const string EnvironmentKey = @"Environment";
         internal const string RunOnceKey = @"Software\Microsoft\Windows\CurrentVersion\RunOnce";
         internal const string RunOnceValue = "PerRouteRecover";
         internal const string PerRouteProxy = "http=127.0.0.1:17891;https=127.0.0.1:17891;socks=127.0.0.1:17890";
@@ -83,8 +84,54 @@ namespace PerRouteRecovery
 
         internal static string DefaultDataDirectory()
         {
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PerRoute");
+            return Path.Combine(InteractiveLocalAppData(), "PerRoute");
         }
+
+        private static string InteractiveLocalAppData()
+        {
+            string fallback = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            try
+            {
+                string sid = SessionUserSid();
+                if (String.IsNullOrEmpty(sid)) return fallback;
+                using (RegistryKey folderKey = Registry.Users.OpenSubKey(sid + @"\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders"))
+                {
+                    string local = folderKey == null ? null : folderKey.GetValue("Local AppData") as string;
+                    if (!String.IsNullOrEmpty(local)) return local;
+                }
+            }
+            catch { }
+            return fallback;
+        }
+
+        private static string SessionUserSid()
+        {
+            try
+            {
+                int session = Process.GetCurrentProcess().SessionId;
+                string user = SessionText(session, 5);
+                if (String.IsNullOrEmpty(user)) return null;
+                string domain = SessionText(session, 7);
+                NTAccount account = String.IsNullOrEmpty(domain) ? new NTAccount(user) : new NTAccount(domain, user);
+                return ((SecurityIdentifier)account.Translate(typeof(SecurityIdentifier))).Value;
+            }
+            catch { return null; }
+        }
+
+        private static string SessionText(int session, int infoClass)
+        {
+            IntPtr buffer;
+            int bytes;
+            if (!WTSQuerySessionInformation(IntPtr.Zero, session, infoClass, out buffer, out bytes)) return null;
+            try { return Marshal.PtrToStringUni(buffer); }
+            finally { WTSFreeMemory(buffer); }
+        }
+
+        [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool WTSQuerySessionInformation(IntPtr server, int session, int infoClass, out IntPtr buffer, out int bytes);
+
+        [DllImport("wtsapi32.dll")]
+        private static extern void WTSFreeMemory(IntPtr memory);
 
         internal static bool IsAdministrator()
         {
@@ -97,6 +144,9 @@ namespace PerRouteRecovery
     {
         [DllImport("wininet.dll", SetLastError = true)]
         private static extern bool InternetSetOption(IntPtr handle, int option, IntPtr buffer, int length);
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+        private static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
 
         internal static string InstallOverride;
 
@@ -141,6 +191,7 @@ namespace PerRouteRecovery
             string server = CurrentProxyServer();
             if (server == Program.PerRouteProxy) found.Add("The Windows proxy still points to PerRoute.");
             else if (backup && server.Length == 0) found.Add("PerRoute's saved proxy settings were never put back.");
+            if (File.Exists(Path.Combine(data, "desktop-shield-backup.json"))) found.Add("PerRoute's desktop timezone and CLI environment shield is still active.");
             if (RecoveryEntryPresent()) found.Add("A start-up recovery entry is still registered.");
             if (EngineNeedsRestore()) found.Add("The per-app engine still uses PerRoute's app list (needs Administrator).");
             if (LimitedEngine(data) != null) found.Add("PerRoute's own copy of the per-app engine is still running.");
@@ -178,6 +229,7 @@ namespace PerRouteRecovery
                 }
                 log.Add("PerRoute's leftover proxy was switched off.");
             }
+            RestoreDesktopShield(data, log);
             using (RegistryKey key = Registry.CurrentUser.OpenSubKey(Program.RunOnceKey, true))
             {
                 if (key != null && key.GetValue(Program.RunOnceValue) != null)
@@ -230,9 +282,58 @@ namespace PerRouteRecovery
             }
         }
 
+        private static void RestoreDesktopShield(string data, List<string> log)
+        {
+            string shieldBackup = Path.Combine(data, "desktop-shield-backup.json");
+            if (!File.Exists(shieldBackup)) return;
+            try
+            {
+                Dictionary<string, object> root = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(shieldBackup));
+                object rawEnv;
+                Dictionary<string, object> env = root != null && root.TryGetValue("env", out rawEnv) ? rawEnv as Dictionary<string, object> : null;
+                if (env != null)
+                {
+                    using (RegistryKey key = Registry.CurrentUser.CreateSubKey(Program.EnvironmentKey))
+                    {
+                        foreach (string name in new[] { "TZ", "LC_TIME", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY" })
+                        {
+                            object rawVal;
+                            Dictionary<string, object> value = env.TryGetValue(name, out rawVal) ? rawVal as Dictionary<string, object> : null;
+                            object present = null;
+                            if (value == null || !value.TryGetValue("present", out present) || !(present is bool) || !(bool)present)
+                            {
+                                key.DeleteValue(name, false);
+                                continue;
+                            }
+                            string type = value.ContainsKey("type") ? Convert.ToString(value["type"]) : "REG_SZ";
+                            string text = value.ContainsKey("data") ? Convert.ToString(value["data"]) : "";
+                            if (type == "REG_EXPAND_SZ") key.SetValue(name, text, RegistryValueKind.ExpandString);
+                            else key.SetValue(name, text, RegistryValueKind.String);
+                        }
+                    }
+                }
+                string psShield = Path.Combine(data, "shell-shield.ps1");
+                if (File.Exists(psShield))
+                {
+                    File.WriteAllText(psShield,
+                        "# Restored by PerRoute Recovery.\n" +
+                        "if ($global:_PerRouteShieldActive) {\n" +
+                        "    foreach ($k in @('TZ','LC_TIME','HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','http_proxy','https_proxy','all_proxy','no_proxy','NODE_USE_ENV_PROXY')) {\n" +
+                        "        Remove-Item -Path ('Env:\\' + $k) -ErrorAction SilentlyContinue\n" +
+                        "    }\n" +
+                        "    $global:_PerRouteShieldActive = $false\n" +
+                        "}\n");
+                }
+                TryDelete(shieldBackup);
+                log.Add("The desktop timezone and CLI proxy environment shield was restored.");
+            }
+            catch { }
+        }
+
         private static void NotifyWindows()
         {
             try { InternetSetOption(IntPtr.Zero, 39, IntPtr.Zero, 0); InternetSetOption(IntPtr.Zero, 37, IntPtr.Zero, 0); } catch { }
+            try { UIntPtr r; SendMessageTimeout((IntPtr)0xffff, 0x001A, UIntPtr.Zero, "Environment", 2, 1000, out r); } catch { }
         }
 
         private static Process LimitedEngine(string data)

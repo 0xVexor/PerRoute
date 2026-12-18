@@ -134,7 +134,8 @@ public final class TrafficHistoryStore implements AutoCloseable {
                 }
                 days.put(String.valueOf(rawDay.getKey()), targetDay);
             }
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            IssueLog.record("traffic-history", "Could not load traffic history from " + file, error);
         }
     }
 
@@ -158,7 +159,9 @@ public final class TrafficHistoryStore implements AutoCloseable {
             catch (AtomicMoveNotSupportedException ignored) { Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING); }
             dirty = false;
             lastSaveMillis = System.currentTimeMillis();
-        } catch (IOException ignored) {}
+        } catch (IOException error) {
+            IssueLog.record("traffic-history", "Could not save traffic history to " + file, error);
+        }
     }
 
     private static long number(Object value) { return value instanceof Number number ? Math.max(0L, number.longValue()) : 0L; }

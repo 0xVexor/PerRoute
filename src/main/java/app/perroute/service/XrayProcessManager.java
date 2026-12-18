@@ -64,6 +64,7 @@ public final class XrayProcessManager implements AutoCloseable {
         ProcessBuilder builder = new ProcessBuilder(executable.toString(), "run", "-config", configPath.toString());
         builder.directory(coreDir.toFile());
         builder.redirectErrorStream(true);
+        DesktopEnvironmentShield.stripProxyEnvironment(builder.environment());
         String resources = System.getProperty("compose.application.resources.dir");
         boolean packagedMac = runtime.target() != XrayRuntime.Target.WINDOWS_X64 && resources != null;
         MacCoreProcess.Started owned = packagedMac
@@ -218,7 +219,10 @@ public final class XrayProcessManager implements AutoCloseable {
             try {
                 api("adrules", routingFile.toString());
             } catch (IOException swapFailed) {
-                try { api("rmo", newTag); } catch (IOException ignored) { }
+                try { api("rmo", newTag); } catch (IOException rollbackFailed) {
+                    IssueLog.record("xray", "Could not roll back outbound " + newTag + " after routing swap failure", rollbackFailed);
+                    swapFailed.addSuppressed(rollbackFailed);
+                }
                 throw swapFailed;
             }
             try { api("rmo", oldTag); }
@@ -253,8 +257,18 @@ public final class XrayProcessManager implements AutoCloseable {
             Files.writeString(routingFile, plan.routing(), StandardCharsets.UTF_8);
             api("adrules", routingFile.toString());
         } catch (IOException failed) {
-            for (String tag : addedOutbounds) { try { api("rmo", tag); } catch (IOException ignored) { } }
-            for (String tag : addedInbounds) { try { api("rmi", tag); } catch (IOException ignored) { } }
+            for (String tag : addedOutbounds) {
+                try { api("rmo", tag); } catch (IOException rollbackFailed) {
+                    IssueLog.record("xray", "Could not roll back added outbound " + tag, rollbackFailed);
+                    failed.addSuppressed(rollbackFailed);
+                }
+            }
+            for (String tag : addedInbounds) {
+                try { api("rmi", tag); } catch (IOException rollbackFailed) {
+                    IssueLog.record("xray", "Could not roll back added inbound " + tag, rollbackFailed);
+                    failed.addSuppressed(rollbackFailed);
+                }
+            }
             throw failed;
         } finally {
             Files.deleteIfExists(inboundFile);

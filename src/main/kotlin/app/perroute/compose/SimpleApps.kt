@@ -69,7 +69,11 @@ internal fun SimpleAppsPage(shell: Shell) {
                 locked -> { Spacer(Modifier.height(12.dp)); SimpleLockNote("Disconnect to change the selection, app routes or Advanced routing. Bandwidth limits can be changed now.") }
                 !shell.perApp -> {
                     Spacer(Modifier.height(12.dp))
-                    InfoBanner("The app selection is used by Smart per-app. You are in ${modeLabel(shell.mode)} mode.", Modifier.fillMaxWidth()) {
+                    InfoBanner(
+                        if (IsMacDesktop) "System proxy & Auto CLI/TZ Shield are active. Select any app to launch it with the proxy & timezone shield, or change mode."
+                        else "The app selection is used by Smart per-app. You are in ${modeLabel(shell.mode)} mode.",
+                        Modifier.fillMaxWidth()
+                    ) {
                         SecondaryButton("Change mode", height = 32.dp) { shell.openSettings(SettingsCategory.Connection) }
                     }
                 }
@@ -166,6 +170,9 @@ private fun SimpleAppDialog(shell: Shell) {
     val selected = draft.isSelected(path)
     val close = { draft.focused = null; shell.closeDialog() }
     DialogCard(appName(path), path, close, width = 600.dp, actions = {
+        SecondaryButton("Launch with shield", enabled = shell.connected && !shell.busy) {
+            shell.run { shell.controller.launchApplicationShielded(path) }
+        }
         if (selected) SecondaryButton("Remove from selection", enabled = !locked, tint = Red) { draft.selected.removeAll { ApplicationIdentity.same(it, path) }; close() }
         else PrimaryButton("Route this app", enabled = !locked) { draft.toggle(path) }
         PrimaryButton("Done", onClick = close)

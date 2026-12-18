@@ -260,6 +260,8 @@ export interface Settings {
   trafficStats: boolean;
   killSwitch: boolean;
   webrtcProtection: boolean;
+  locationShield?: boolean;
+  timezoneOverride?: string;
   autoConnect: boolean;
   subscriptionUpdateHours: number;
 }
@@ -294,6 +296,9 @@ export interface ExitInfo {
   country: string;
   colo: string;
   latencyMs: number;
+  timezone?: string;
+  language?: string;
+  acceptLanguage?: string;
 }
 
 export interface SiteTiming {

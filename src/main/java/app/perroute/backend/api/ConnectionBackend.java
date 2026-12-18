@@ -14,6 +14,12 @@ public interface ConnectionBackend {
     BackendCapabilities capabilities();
     default boolean supportsRecipeImport() { return false; }
     default boolean supportsWorkspaces() { return false; }
+    default boolean supportsDesktopEnvironmentShield() { return false; }
+    default boolean supportsLocalNetworks() { return false; }
+    default boolean supportsHealthReports() { return false; }
+    default boolean supportsRecoveryScreen() { return false; }
+    default boolean supportsUpdateCheck() { return false; }
+    default boolean supportsResourceSaving() { return false; }
     default boolean supportsLanBridge() { return false; }
     default boolean supportsExplorerMenu() { return false; }
     boolean coreReady();
@@ -57,6 +63,7 @@ public interface ConnectionBackend {
     default boolean bridgeFirewallReady(Path core, int firstPort, int lastPort) throws Exception { return false; }
     default void allowBridgeFirewall(Path core, int firstPort, int lastPort) throws Exception { throw new UnsupportedOperationException("Bridge firewall setup is unavailable on this platform"); }
     default Process startProgram(List<String> command) throws Exception { throw new UnsupportedOperationException("Program launch is unavailable on this platform"); }
+    default Process startProgram(List<String> command, Map<String, String> environment) throws Exception { return startProgram(command); }
     default boolean profileInUse(Path profile) { return false; }
     default void shellOpen(Path file, List<String> arguments, boolean elevated) throws Exception { throw new UnsupportedOperationException("Program launch is unavailable on this platform"); }
     default List<app.perroute.localnet.LocalNetwork> localNetworks(boolean resolveNames) { return List.of(); }
@@ -64,6 +71,8 @@ public interface ConnectionBackend {
     default Long directServerTime() { return null; }
     void restorePerApp() throws Exception;
     void stopPerAppSidecar() throws Exception;
+    default void applyDesktopShield(app.perroute.service.GeoLocationMapper.Profile profile, boolean routeCliThroughLoopback) throws Exception { }
+    default void restoreDesktopShield() throws Exception { }
     void applySystemProxy() throws Exception;
     void restoreSystemProxy() throws Exception;
     /** Read-only check of an owned helper session. Backends without a helper session do not monitor it. */

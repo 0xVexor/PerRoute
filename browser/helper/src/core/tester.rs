@@ -142,6 +142,12 @@ pub struct ExitInfo {
     pub country: String,
     pub colo: String,
     pub latency_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accept_language: Option<String>,
 }
 
 pub fn exit_info(ep: &Endpoint) -> Result<ExitInfo, String> {
@@ -160,6 +166,10 @@ pub fn exit_info(ep: &Endpoint) -> Result<ExitInfo, String> {
     if info.ip.parse::<std::net::IpAddr>().is_err() {
         return Err("The exit check returned no address".into());
     }
+    let geo = crate::core::geo::resolve(&info.country, &info.colo);
+    info.timezone = Some(geo.timezone.to_string());
+    info.language = Some(geo.language.to_string());
+    info.accept_language = Some(geo.accept_language.to_string());
     Ok(info)
 }
 

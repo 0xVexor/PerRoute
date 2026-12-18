@@ -20,6 +20,21 @@ import java.util.regex.Pattern;
 
 public final class LocalNetworkScanner {
     private static final Pattern ARP_ROW = Pattern.compile("^\\s*(\\d+\\.\\d+\\.\\d+\\.\\d+)\\s+([0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5})\\s+\\S+\\s*$");
+    private static final Pattern MAC_ARP_ROW = Pattern.compile("^\\?\\s+\\((\\d+\\.\\d+\\.\\d+\\.\\d+)\\)\\s+at\\s+([0-9a-fA-F:]+)\\s+on\\s+\\S+.*$");
+    private static final Pattern MAC_GATEWAY_ROW = Pattern.compile("^default\\s+(\\d+\\.\\d+\\.\\d+\\.\\d+)\\s+.*$");
+
+    public static List<String> macDefaultGateways() {
+        String output = run("netstat", "-rn", "-f", "inet");
+        if (output == null) return List.of();
+        List<String> gateways = new ArrayList<>();
+        for (String line : output.lines().toList()) {
+            Matcher matcher = MAC_GATEWAY_ROW.matcher(line.trim());
+            if (!matcher.matches()) continue;
+            String gateway = matcher.group(1);
+            if (!gateways.contains(gateway)) gateways.add(gateway);
+        }
+        return gateways;
+    }
 
     public List<LocalNetwork> scan(List<String> gateways, List<String> dns, boolean resolveNames) {
         Map<String, String> neighbours = neighbours();
@@ -52,8 +67,38 @@ public final class LocalNetworkScanner {
     }
 
     static Map<String, String> neighbours() {
+        String os = System.getProperty("os.name", "").trim().toLowerCase(Locale.ROOT);
+        if (os.equals("mac os x") || os.equals("darwin")) {
+            String output = run("arp", "-an");
+            return output == null ? Map.of() : parseMacArp(output);
+        }
         String output = run("arp.exe", "-a");
         return output == null ? Map.of() : parseArp(output);
+    }
+
+    public static Map<String, String> parseMacArp(String output) {
+        Map<String, String> table = new LinkedHashMap<>();
+        for (String line : output.lines().toList()) {
+            Matcher matcher = MAC_ARP_ROW.matcher(line.trim());
+            if (!matcher.matches()) continue;
+            String ip = matcher.group(1);
+            if (ip.startsWith("224.") || ip.startsWith("239.") || ip.equals("255.255.255.255")) continue;
+            String mac = normalizeMac(matcher.group(2));
+            if (mac != null) table.putIfAbsent(ip, mac);
+        }
+        return table;
+    }
+
+    private static String normalizeMac(String raw) {
+        String[] parts = raw.split(":");
+        if (parts.length != 6) return null;
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) out.append('-');
+            if (parts[i].length() == 1) out.append('0');
+            out.append(parts[i].toLowerCase(Locale.ROOT));
+        }
+        return out.toString();
     }
 
     public static Map<String, String> parseArp(String output) {

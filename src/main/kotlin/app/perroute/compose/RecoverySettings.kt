@@ -150,14 +150,16 @@ internal fun recoveryModel(shell: Shell): RecoveryModel = settingsModel(shell, S
 
 @Composable
 internal fun RecoverySettings(shell: Shell) {
-    if (!shell.controller.capabilities().networkRecovery()) {
+    if (!shell.controller.recoveryScreenSupported()) {
         UnavailableFeature("Recovery", "macOS restores owned proxy and routing settings on Disconnect and during helper recovery.")
         return
     }
     val model = recoveryModel(shell)
     LaunchedEffect(shell.connected) { model.reload() }
     val plan = model.plan
-    FeatureBlock("Network state", "PerRoute changes the Windows proxy, a start-up entry and the per-app engine while it is connected. It saves what was there and puts it back.", first = true, trailing = {
+    val stateDetail = if (IsMacDesktop) "PerRoute changes macOS proxy, desktop/CLI shield and its core process while connected. It saves what was there and puts it back."
+        else "PerRoute changes the Windows proxy, a start-up entry and the per-app engine while it is connected. It saves what was there and puts it back."
+    FeatureBlock("Network state", stateDetail, first = true, trailing = {
         SecondaryButton(if (model.loading) "Reading…" else "Check again", icon = Icons.Rounded.Refresh, enabled = !model.loading) { model.reload() }
     }) {
         Spacer(Modifier.height(12.dp))
@@ -205,6 +207,7 @@ internal fun RecoverySettings(shell: Shell) {
         }
     }
 
+    if (shell.controller.capabilities().networkRecovery()) {
     FeatureBlock("Recovery tool", "A small program of its own that puts the network back even when PerRoute itself does not open. Find it in the Start menu as PerRoute Recovery.", trailing = {
         SecondaryButton("Open recovery tool", icon = Icons.Rounded.SettingsBackupRestore, enabled = model.recoveryTool && !shell.busy) { model.openTool() }
     }) {
@@ -225,6 +228,7 @@ internal fun RecoverySettings(shell: Shell) {
                 }, color = if (status.struggling()) Amber else Muted, fontSize = 12.5.sp)
             }
         }
+    }
     }
 }
 
@@ -311,7 +315,7 @@ internal class LocalNetworkModel(private val shell: Shell) {
 
 @Composable
 internal fun LocalNetworkSettings(shell: Shell) {
-    if (!shell.controller.capabilities().networkRecovery()) {
+    if (!shell.controller.localNetworksSupported()) {
         UnavailableFeature("Local network controls", "Network discovery and trust controls have not been ported. This page does not verify local-network protection.")
         return
     }

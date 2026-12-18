@@ -1,0 +1,8 @@
+[package]
+name = "perroute-cli"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+perroute-core = { path = "../perroute-core" }
+perroute-runtime = { path = "../perroute-runtime" }

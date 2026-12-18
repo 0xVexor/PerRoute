@@ -247,10 +247,10 @@ private fun SimpleRoutingSettings(shell: Shell) {
             ToggleSwitch(model.gateway, "Traffic gateway", enabled = !shell.locked && !shell.controller.gatewayRequired()) { model.changeGateway(it) }
         }
     }
-    if (IsMacDesktop) Note("macOS per-app routing handles IPv4 TCP. It does not block UDP or QUIC; a browser may use those connections directly.")
-    else SimpleSettingRow("Block QUIC", QuicDetail, note = QuicNote, divider = false) {
+    SimpleSettingRow("Block QUIC", QuicDetail, note = QuicNote, divider = shell.controller.gatewayRequired()) {
         ToggleSwitch(model.quicBlocked, "Block QUIC") { model.changeQuic(it) }
     }
+    if (shell.controller.gatewayRequired()) Note("macOS per-app routing handles IPv4 TCP. It does not block UDP or QUIC; a browser may use those connections directly.")
 }
 
 @Composable
@@ -263,28 +263,33 @@ private fun SimpleAutomation(shell: Shell) {
 
 @Composable
 private fun SimpleUpdates(shell: Shell) {
-    if (!shell.controller.capabilities().updates()) {
+    if (!shell.controller.updateCheckSupported()) {
         UnavailableFeature("Updates", "Install a newer signed app manually.")
         return
     }
+    val canAutoInstall = shell.controller.capabilities().updates()
     val model = settingsModel(shell, SettingsCategory.Updates) { UpdateSettingsModel(shell) }
     UpdateEffects(model)
     SimpleSettingRow(model.headline, "Installed: ${app.perroute.service.BuildIdentity.displayVersion()}" + (model.available?.let { "  ·  Available: $it" } ?: "")) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton(if (shell.busy) "Checking…" else "Check for updates", icon = Icons.Rounded.Refresh, enabled = !shell.busy) { model.check() }
-            when {
-                model.downloaded != null -> PrimaryButton("Install update", icon = Icons.Rounded.Download) { model.install() }
-                model.downloading -> PrimaryButton("Downloading ${model.progress}%", enabled = false) {}
-                model.available != null -> PrimaryButton("Download ${model.available}", icon = Icons.Rounded.Download) { model.download() }
+            if (canAutoInstall) {
+                when {
+                    model.downloaded != null -> PrimaryButton("Install update", icon = Icons.Rounded.Download) { model.install() }
+                    model.downloading -> PrimaryButton("Downloading ${model.progress}%", enabled = false) {}
+                    model.available != null -> PrimaryButton("Download ${model.available}", icon = Icons.Rounded.Download) { model.download() }
+                }
             }
         }
     }
-    if (model.downloading) { Spacer(Modifier.height(12.dp)); ProgressBar(model.progress / 100f, Violet, Modifier.fillMaxWidth(), 8.dp) }
+    if (canAutoInstall && model.downloading) { Spacer(Modifier.height(12.dp)); ProgressBar(model.progress / 100f, Violet, Modifier.fillMaxWidth(), 8.dp) }
     Spacer(Modifier.height(12.dp))
     Text(model.statusLine, color = if (model.downloading) Cyan else Muted, fontSize = 13.sp, lineHeight = 18.sp)
     RollbackNote(shell)
     Spacer(Modifier.height(18.dp))
-    SimpleSettingRow("Update automatically", AutoUpdateDetail) { ToggleSwitch(model.auto, "Update automatically") { model.changeAuto(it) } }
+    if (canAutoInstall) {
+        SimpleSettingRow("Update automatically", AutoUpdateDetail) { ToggleSwitch(model.auto, "Update automatically") { model.changeAuto(it) } }
+    }
     FieldLabel("Signed update feed")
     TextInput(model.feed, { model.changeFeed(it) }, "Official PerRoute releases", height = 46.dp)
     Spacer(Modifier.height(14.dp))

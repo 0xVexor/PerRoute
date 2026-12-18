@@ -95,10 +95,13 @@ class WindowsDesktopOperations(private val systemProxy: WindowsSystemProxyManage
         if (process.exitValue() != 0) null else output
     }.getOrNull()
 
-    fun startProgram(command: List<String>): Process {
+    @JvmOverloads
+    fun startProgram(command: List<String>, environment: Map<String, String> = emptyMap()): Process {
         val executable = Path.of(command.first())
-        return ProcessBuilder(command).directory(executable.parent?.toFile()).redirectErrorStream(true)
-            .redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+        val builder = ProcessBuilder(command).directory(executable.parent?.toFile()).redirectErrorStream(true)
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+        if (environment.isNotEmpty()) builder.environment().putAll(environment)
+        return builder.start()
     }
 
     fun profileInUse(profile: Path): Boolean {
@@ -128,13 +131,8 @@ class WindowsDesktopOperations(private val systemProxy: WindowsSystemProxyManage
     fun localNetworks(resolveNames: Boolean): List<LocalNetwork> =
         scanner.scan(WindowsNetworkState.defaultGateways(), app.perroute.backend.core.NetworkDiagnostics().systemDnsServers(), resolveNames)
 
-    fun systemResolves(host: String): Boolean = runCatching { java.net.InetAddress.getByName(host); true }.getOrDefault(false)
+    fun systemResolves(host: String): Boolean = app.perroute.backend.core.NetworkDiagnostics().systemResolves(host)
 
-    fun directServerTime(): Long? = runCatching {
-        val client = java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5)).proxy(java.net.ProxySelector.of(null)).build()
-        val response = client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("https://www.cloudflare.com/cdn-cgi/trace"))
-            .timeout(java.time.Duration.ofSeconds(6)).GET().build(), java.net.http.HttpResponse.BodyHandlers.ofString())
-        response.headers().firstValue("date").map { java.time.ZonedDateTime.parse(it, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.orElse(null)
-    }.getOrNull()
+    fun directServerTime(): Long? = app.perroute.backend.core.NetworkDiagnostics().directServerTime()
 
 }

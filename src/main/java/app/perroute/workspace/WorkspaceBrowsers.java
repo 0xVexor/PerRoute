@@ -23,32 +23,57 @@ public final class WorkspaceBrowsers {
         names.put("brave.exe", "Brave");
         names.put("vivaldi.exe", "Vivaldi");
         names.put("chromium.exe", "Chromium");
+        names.put("google chrome", "Google Chrome");
+        names.put("microsoft edge", "Microsoft Edge");
+        names.put("brave browser", "Brave");
+        names.put("vivaldi", "Vivaldi");
+        names.put("chromium", "Chromium");
         return names;
     }
 
+    private static String fileName(String raw) {
+        if (raw == null) return "";
+        int slash = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
+        return (slash >= 0 ? raw.substring(slash + 1) : raw).trim();
+    }
+
     public static boolean supported(String path) {
-        try { return NAMES.containsKey(Path.of(path).getFileName().toString().toLowerCase(Locale.ROOT)); }
+        try { return NAMES.containsKey(fileName(path).toLowerCase(Locale.ROOT)); }
         catch (RuntimeException invalid) { return false; }
     }
 
     public static String displayName(String path) {
-        try { return NAMES.getOrDefault(Path.of(path).getFileName().toString().toLowerCase(Locale.ROOT), Path.of(path).getFileName().toString()); }
-        catch (RuntimeException invalid) { return path; }
+        try {
+            String name = fileName(path);
+            return NAMES.getOrDefault(name.toLowerCase(Locale.ROOT), name);
+        } catch (RuntimeException invalid) { return path; }
     }
 
     public static List<Browser> find(List<String> knownApps) {
         Map<String, Browser> found = new LinkedHashMap<>();
-        String programFiles = System.getenv("ProgramFiles");
-        String programFilesX86 = System.getenv("ProgramFiles(x86)");
-        String localAppData = System.getenv("LOCALAPPDATA");
         List<String> candidates = new ArrayList<>();
-        for (String root : new String[]{programFiles, programFilesX86, localAppData}) {
-            if (root == null || root.isBlank()) continue;
-            candidates.add(root + "\\Google\\Chrome\\Application\\chrome.exe");
-            candidates.add(root + "\\Microsoft\\Edge\\Application\\msedge.exe");
-            candidates.add(root + "\\BraveSoftware\\Brave-Browser\\Application\\brave.exe");
-            candidates.add(root + "\\Vivaldi\\Application\\vivaldi.exe");
-            candidates.add(root + "\\Chromium\\Application\\chromium.exe");
+        if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac")) {
+            String home = System.getProperty("user.home", "");
+            for (String appsDir : new String[]{"/Applications", home + "/Applications"}) {
+                if (appsDir.isBlank()) continue;
+                candidates.add(appsDir + "/Google Chrome.app/Contents/MacOS/Google Chrome");
+                candidates.add(appsDir + "/Brave Browser.app/Contents/MacOS/Brave Browser");
+                candidates.add(appsDir + "/Microsoft Edge.app/Contents/MacOS/Microsoft Edge");
+                candidates.add(appsDir + "/Vivaldi.app/Contents/MacOS/Vivaldi");
+                candidates.add(appsDir + "/Chromium.app/Contents/MacOS/Chromium");
+            }
+        } else {
+            String programFiles = System.getenv("ProgramFiles");
+            String programFilesX86 = System.getenv("ProgramFiles(x86)");
+            String localAppData = System.getenv("LOCALAPPDATA");
+            for (String root : new String[]{programFiles, programFilesX86, localAppData}) {
+                if (root == null || root.isBlank()) continue;
+                candidates.add(root + "\\Google\\Chrome\\Application\\chrome.exe");
+                candidates.add(root + "\\Microsoft\\Edge\\Application\\msedge.exe");
+                candidates.add(root + "\\BraveSoftware\\Brave-Browser\\Application\\brave.exe");
+                candidates.add(root + "\\Vivaldi\\Application\\vivaldi.exe");
+                candidates.add(root + "\\Chromium\\Application\\chromium.exe");
+            }
         }
         if (knownApps != null) candidates.addAll(knownApps);
         Set<String> seen = new java.util.HashSet<>();
@@ -63,14 +88,21 @@ public final class WorkspaceBrowsers {
     }
 
     public static List<String> command(String browser, Path profile, int socksPort) {
+        return command(browser, profile, socksPort, null, null);
+    }
+
+    public static List<String> command(String browser, Path profile, int socksPort, Path shieldExtension, String locale) {
         List<String> command = new ArrayList<>();
         command.add(browser);
         command.add("--user-data-dir=" + profile);
         command.add("--proxy-server=socks5://127.0.0.1:" + socksPort);
         command.add("--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1");
+        command.add("--disable-features=AsyncDns");
         command.add("--disable-quic");
         command.add("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
         command.add("--webrtc-ip-handling-policy=disable_non_proxied_udp");
+        if (locale != null && !locale.isBlank()) command.add("--lang=" + locale);
+        if (shieldExtension != null) command.add("--load-extension=" + shieldExtension);
         command.add("--no-first-run");
         command.add("--no-default-browser-check");
         return command;

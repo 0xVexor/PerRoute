@@ -2,14 +2,15 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
-SUPERVISOR = str(Path(sys.argv.pop(1)).resolve())
-FIXTURE = str(Path(sys.argv.pop(1)).resolve())
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def gone(pid, timeout=6):
@@ -23,7 +24,37 @@ def gone(pid, timeout=6):
     return False
 
 
+@unittest.skipUnless(sys.platform == 'darwin', 'macOS core supervisor tests require Darwin')
 class SupervisorTests(unittest.TestCase):
+    _tempdir = None
+    supervisor = None
+    fixture = None
+
+    @classmethod
+    def setUpClass(cls):
+        if cls.supervisor and cls.fixture:
+            return
+        if not shutil.which('xcrun'):
+            raise unittest.SkipTest('xcrun is required to compile CoreSupervisor test binaries')
+        cls._tempdir = tempfile.TemporaryDirectory()
+        out = Path(cls._tempdir.name)
+        sup = out / 'PerRouteCoreSupervisor'
+        fix = out / 'core-fixture'
+        subprocess.run(['xcrun', 'clang', '-Wall', '-Wextra', '-Werror',
+                        '-mmacosx-version-min=13.0', str(ROOT / 'native/macos-core/CoreSupervisor.c'),
+                        '-o', str(sup)], check=True)
+        subprocess.run(['xcrun', 'clang', '-Wall', '-Wextra', '-Werror',
+                        str(ROOT / 'native/macos-core/CoreFixture.c'),
+                        '-o', str(fix)], check=True)
+        cls.supervisor = str(sup)
+        cls.fixture = str(fix)
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls._tempdir is not None:
+            cls._tempdir.cleanup()
+            cls._tempdir = None
+
     def start(self, mode='wait'):
         owner = subprocess.Popen([sys.executable, '-c', '''
 import json, subprocess, sys
@@ -32,7 +63,7 @@ line = p.stdout.readline().strip()
 assert p.stdout.readline().strip() == 'fixture ready'
 print(json.dumps({'supervisor': p.pid, 'child': int(line.split()[1])}), flush=True)
 p.wait()
-''', SUPERVISOR, FIXTURE, mode], stdout=subprocess.PIPE, text=True)
+''', self.supervisor, self.fixture, mode], stdout=subprocess.PIPE, text=True)
         identities = json.loads(owner.stdout.readline())
         self.addCleanup(self.cleanup, owner, identities)
         return owner, identities
@@ -76,21 +107,24 @@ p.wait()
         self.assertTrue(gone(ids['supervisor']))
 
     def test_child_exit_status_and_ordered_output(self):
-        p = subprocess.Popen([SUPERVISOR, FIXTURE, 'exit'], stdout=subprocess.PIPE, text=True)
+        p = subprocess.Popen([self.supervisor, self.fixture, 'exit'], stdout=subprocess.PIPE, text=True)
         output = p.communicate(timeout=5)[0].splitlines()
         self.assertEqual(p.returncode, 42)
         self.assertRegex(output[0], r'^PRCORE1 [1-9][0-9]*$')
         self.assertEqual(output[1:], ['fixture output'])
 
     def test_exec_failure_is_reaped(self):
-        p = subprocess.run([SUPERVISOR, '/nonexistent/perroute-test-child'], capture_output=True, text=True, timeout=5)
+        p = subprocess.run([self.supervisor, '/nonexistent/perroute-test-child'], capture_output=True, text=True, timeout=5)
         self.assertEqual(p.returncode, 127)
         pid = int(p.stdout.split()[1])
         self.assertTrue(gone(pid))
 
     def test_invalid_invocation(self):
-        self.assertEqual(subprocess.run([SUPERVISOR], capture_output=True, timeout=5).returncode, 78)
+        self.assertEqual(subprocess.run([self.supervisor], capture_output=True, timeout=5).returncode, 78)
 
 
 if __name__ == '__main__':
+    if len(sys.argv) >= 3 and not sys.argv[1].startswith('-'):
+        SupervisorTests.supervisor = str(Path(sys.argv.pop(1)).resolve())
+        SupervisorTests.fixture = str(Path(sys.argv.pop(1)).resolve())
     unittest.main()

@@ -165,6 +165,13 @@ tasks.register<JavaExec>("runPlatformBoundaryTests") {
     systemProperty("perroute.portOffset", "20000")
 }
 
+tasks.register<JavaExec>("runDesktopEnvironmentShieldTests") {
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("app.perroute.DesktopEnvironmentShieldTests")
+    enableAssertions = true
+}
+
 // Independent main-based suite entry points retain assertion counts and localize regression failures.
 listOf("Domain" to "domain", "Controller" to "controller", "5" to "v35", "Features" to "features").forEach { (name, suite) ->
     tasks.register<JavaExec>("runV3${name}Tests") {

@@ -13,13 +13,13 @@ public record BackendCapabilities(Set<ConnectionMode> modes, boolean coreInstall
     }
     public static BackendCapabilities macosPerApp() {
         return new BackendCapabilities(Set.of(ConnectionMode.BROWSER_PROXY, ConnectionMode.SYSTEM_PROXY,
-                ConnectionMode.NATIVE_PER_APP), false, false, true, false, true, false);
+                ConnectionMode.NATIVE_PER_APP), false, false, true, false, true, true);
     }
     public static BackendCapabilities macosSystemProxy() {
-        return new BackendCapabilities(Set.of(ConnectionMode.BROWSER_PROXY, ConnectionMode.SYSTEM_PROXY), false, false, true, false, true, false);
+        return new BackendCapabilities(Set.of(ConnectionMode.BROWSER_PROXY, ConnectionMode.SYSTEM_PROXY), false, false, true, false, true, true);
     }
     public static BackendCapabilities macosLocal() {
-        return new BackendCapabilities(Set.of(ConnectionMode.BROWSER_PROXY), false, false, true, false, true, false);
+        return new BackendCapabilities(Set.of(ConnectionMode.BROWSER_PROXY), false, false, true, false, true, true);
     }
     public static BackendCapabilities macosLocalPreview() {
         return new BackendCapabilities(Set.of(ConnectionMode.BROWSER_PROXY), false, false, true, false, false, false);

@@ -93,6 +93,8 @@ fn settings_update(p: SettingsPatch) -> SettingsUpdate {
         traffic_stats: p.traffic_stats,
         kill_switch: p.kill_switch,
         webrtc_protection: p.webrtc_protection,
+        location_shield: p.location_shield,
+        timezone_override: p.timezone_override,
         auto_connect: p.auto_connect,
         subscription_update_hours: p.subscription_update_hours,
     }

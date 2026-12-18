@@ -306,6 +306,8 @@ pub struct SettingsPatch {
     pub traffic_stats: Option<bool>,
     pub kill_switch: Option<bool>,
     pub webrtc_protection: Option<bool>,
+    pub location_shield: Option<bool>,
+    pub timezone_override: Option<String>,
     pub auto_connect: Option<bool>,
     pub subscription_update_hours: Option<u32>,
 }

@@ -89,11 +89,27 @@ public final class RecipePlanner {
     static String find(String executable, Collection<String> selected, Collection<String> known) {
         for (Collection<String> source : List.of(selected, known)) {
             for (String path : source) {
-                Path file = safeFileName(path);
+                Path file = safeFileName(app.perroute.model.ApplicationIdentity.path(path));
                 if (file != null && file.toString().equalsIgnoreCase(executable)) return path;
             }
         }
+        String stem = normalizeExecutableStem(executable);
+        if (!stem.isEmpty()) {
+            for (Collection<String> source : List.of(selected, known)) {
+                for (String path : source) {
+                    Path file = safeFileName(app.perroute.model.ApplicationIdentity.path(path));
+                    if (file != null && normalizeExecutableStem(file.toString()).equals(stem)) return path;
+                }
+            }
+        }
         return null;
+    }
+
+    private static String normalizeExecutableStem(String name) {
+        String lower = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".exe")) lower = lower.substring(0, lower.length() - 4);
+        else if (lower.endsWith(".app")) lower = lower.substring(0, lower.length() - 4);
+        return lower;
     }
 
     private static Path safeFileName(String path) {
@@ -103,8 +119,9 @@ public final class RecipePlanner {
     private static boolean sameApplication(String existingPath, String executable, String resolved) {
         if (existingPath.isBlank() || executable.isBlank()) return existingPath.isBlank() && executable.isBlank();
         if (resolved != null && !resolved.isBlank()) return AppRoutes.normalize(existingPath).equals(AppRoutes.normalize(resolved));
-        Path name = safeFileName(existingPath);
-        return name != null && name.toString().equalsIgnoreCase(executable);
+        Path name = safeFileName(app.perroute.model.ApplicationIdentity.path(existingPath));
+        return name != null && (name.toString().equalsIgnoreCase(executable)
+                || normalizeExecutableStem(name.toString()).equals(normalizeExecutableStem(executable)));
     }
 
     private static Set<String> entries(RouteRule.MatchType match, String value) {

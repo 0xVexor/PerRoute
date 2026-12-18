@@ -95,6 +95,9 @@ internal fun SimpleConnectionPage(shell: Shell) {
                 if (view.localProxy) {
                     Spacer(Modifier.height(16.dp))
                     ProxyEndpoints(shell, Modifier.fillMaxWidth())
+                } else if (shell.connected) {
+                    Spacer(Modifier.height(16.dp))
+                    CliShieldEnvCopy(shell, Modifier.fillMaxWidth())
                 }
                 connectionNotice(view)?.takeIf { view.main != null }?.let { notice ->
                     Spacer(Modifier.height(16.dp))

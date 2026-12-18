@@ -36,13 +36,21 @@ public final class WindowsConnectionBackend implements ConnectionBackend, Startu
     }
     @Override public boolean supportsRecipeImport() { return true; }
     @Override public boolean supportsWorkspaces() { return true; }
+    @Override public boolean supportsDesktopEnvironmentShield() { return desktopShieldEnabled; }
+    @Override public boolean supportsLocalNetworks() { return true; }
+    @Override public boolean supportsHealthReports() { return true; }
+    @Override public boolean supportsRecoveryScreen() { return true; }
+    @Override public boolean supportsUpdateCheck() { return true; }
+    @Override public boolean supportsResourceSaving() { return true; }
     @Override public boolean supportsLanBridge() { return true; }
     @Override public boolean supportsExplorerMenu() { return true; }
     private final Path dataDirectory;
+    private volatile boolean desktopShieldEnabled;
     private CoreInstaller coreInstaller;
     private XrayProcessManager xray;
     private ProxiFyreManager perApp;
     private WindowsSystemProxyManager proxy;
+    private app.perroute.service.DesktopEnvironmentShield desktopShield;
     private SecureUpdateService updates;
     private final List<Consumer<String>> logListeners = new CopyOnWriteArrayList<>();
     private final List<Consumer<GatewayConnection>> gatewayListeners = new CopyOnWriteArrayList<>();
@@ -51,6 +59,16 @@ public final class WindowsConnectionBackend implements ConnectionBackend, Startu
 
     public WindowsConnectionBackend(Path dataDirectory) {
         this.dataDirectory = java.util.Objects.requireNonNull(dataDirectory, "dataDirectory");
+    }
+
+    public WindowsConnectionBackend withDesktopShield(boolean enabled) {
+        this.desktopShieldEnabled = enabled;
+        return this;
+    }
+
+    private synchronized app.perroute.service.DesktopEnvironmentShield desktopShield() {
+        if (desktopShield == null) desktopShield = new app.perroute.service.DesktopEnvironmentShield(dataDirectory);
+        return desktopShield;
     }
 
     // Construction stays lazy so selecting a provider does not inspect or mutate the host.
@@ -105,7 +123,8 @@ public final class WindowsConnectionBackend implements ConnectionBackend, Startu
     @Override public String networkCategory(String address) { return desktop().networkCategory(address); }
     @Override public boolean bridgeFirewallReady(Path core, int first, int last) { return desktop().bridgeFirewallReady(core,first,last); }
     @Override public void allowBridgeFirewall(Path core, int first, int last) { desktop().allowBridgeFirewall(core,first,last); }
-    @Override public Process startProgram(List<String> command) { return desktop().startProgram(command); }
+    @Override public Process startProgram(List<String> command) { return desktop().startProgram(command, Map.of()); }
+    @Override public Process startProgram(List<String> command, Map<String, String> environment) { return desktop().startProgram(command, environment); }
     @Override public boolean profileInUse(Path profile) { return desktop().profileInUse(profile); }
     @Override public void shellOpen(Path file, List<String> arguments, boolean elevated) { desktop().shellOpen(file,arguments,elevated); }
     @Override public List<app.perroute.localnet.LocalNetwork> localNetworks(boolean names) { return desktop().localNetworks(names); }
@@ -153,6 +172,17 @@ public final class WindowsConnectionBackend implements ConnectionBackend, Startu
     @Override public void applyPerApp(List<String> applications) throws Exception { applyPerApp(applications, false); }
     @Override public void restorePerApp() throws Exception { perApp().stopAndRestore(); }
     @Override public void stopPerAppSidecar() throws Exception { perApp().stopManagedSidecar(); }
+    @Override public void prepareConnection() throws Exception {
+        if (desktopShield().hasPendingRestore()) desktopShield().restore();
+    }
+    @Override public void applyDesktopShield(app.perroute.service.GeoLocationMapper.Profile profile, boolean routeCliThroughLoopback) throws Exception {
+        if (!desktopShieldEnabled) return;
+        desktopShield().apply(profile, routeCliThroughLoopback);
+        proxy().ensureGuardRunning();
+    }
+    @Override public void restoreDesktopShield() throws Exception {
+        if (desktopShieldEnabled || desktopShield().hasPendingRestore()) desktopShield().restore();
+    }
     @Override public void applySystemProxy() throws Exception { proxy().apply(); }
     @Override public void restoreSystemProxy() throws Exception { proxy().restore(); }
     @Override public TunnelStatus checkTunnel(int socksPort) {
@@ -182,16 +212,19 @@ public final class WindowsConnectionBackend implements ConnectionBackend, Startu
                 update.version(), update.url(), update.sha256(), update.size(), update.newer()), progress);
     }
     @Override public void launchUpdate(Path installer) throws Exception { new ProcessBuilder(installer.toString()).start(); }
-    @Override public void recover() throws Exception { restoreSystemProxy(); }
+    @Override public void recover() throws Exception {
+        restoreSystemProxy();
+        if (desktopShield().hasPendingRestore()) desktopShield().restore();
+    }
 
     @Override public void runGuard(Long parentPid) throws Exception {
         var parent = parentPid == null ? null : ProcessHandle.of(parentPid).orElse(null);
         while (parent != null && parent.isAlive()) {
-            if (!proxy().hasPendingRestore()) return;
+            if (!proxy().hasPendingRestore() && !desktopShield().hasPendingRestore()) return;
             Thread.sleep(1_000);
         }
         Thread.sleep(1_500);
-        if (!proxy().hasPendingRestore()) return;
+        if (!proxy().hasPendingRestore() && !desktopShield().hasPendingRestore()) return;
         SingleInstanceLock acquired;
         try { acquired = SingleInstanceLock.acquire(dataDirectory); }
         catch (Exception error) { return; }
@@ -200,6 +233,7 @@ public final class WindowsConnectionBackend implements ConnectionBackend, Startu
         try (lock) {
             try { stopOrphan(); } catch (Exception ignored) { }
             try { restoreSystemProxy(); } catch (Exception ignored) { }
+            try { if (desktopShield().hasPendingRestore()) desktopShield().restore(); } catch (Exception ignored) { }
         }
     }
 }

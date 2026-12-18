@@ -92,7 +92,11 @@ internal fun NewAppsPage(shell: Shell) {
                 locked -> { Spacer(Modifier.height(12.dp)); NewLockNote("Disconnect to change the selection, app routes or Advanced routing. Bandwidth limits can be changed now.") }
                 !shell.perApp -> {
                     Spacer(Modifier.height(12.dp))
-                    InfoBanner("The app selection is used by Smart per-app. You are in ${modeLabel(shell.mode)} mode.", Modifier.fillMaxWidth()) {
+                    InfoBanner(
+                        if (IsMacDesktop) "System proxy & Auto CLI/TZ Shield are active. Select any app to launch it with the proxy & timezone shield, or change mode."
+                        else "The app selection is used by Smart per-app. You are in ${modeLabel(shell.mode)} mode.",
+                        Modifier.fillMaxWidth()
+                    ) {
                         SecondaryButton("Change mode", height = 32.dp) { shell.openSettings(SettingsCategory.Connection) }
                     }
                 }
@@ -220,6 +224,13 @@ private fun ColumnScope.NewAppPanel(shell: Shell, path: String) {
         NewPanelSection("Current decision") { DecisionSummary(shell, path) }
     }
     NewPanelSection { BandwidthEditor(shell, path) }
+    NewPanelSection("Shielded launch") {
+        Text("Starts the app with proxy env, remote DNS (socks5h / host-resolver) and exit timezone.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        Spacer(Modifier.height(10.dp))
+        SecondaryButton("Launch with shield", Modifier.fillMaxWidth(), enabled = shell.connected && !shell.busy) {
+            shell.run { shell.controller.launchApplicationShielded(path) }
+        }
+    }
     if (shell.apps.any { ApplicationIdentity.same(it, path) }) NewPanelSection("For a while") { TemporaryAppAction(shell, path) }
     if (selected) {
         Spacer(Modifier.height(16.dp))

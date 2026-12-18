@@ -21,18 +21,20 @@ public final class PlatformBootstrap {
         if (isMac(osName)) {
             var runtime = app.perroute.service.XrayRuntime.forPlatform(osName, System.getProperty("os.arch"),
                     AppDirectories.coreDirectory());
-            var backend = new app.perroute.platform.macos.MacConnectionBackend(runtime, dataDirectory, true);
+            var backend = new app.perroute.platform.macos.MacConnectionBackend(runtime, dataDirectory, true)
+                    .withDesktopShield(true);
             return new PlatformServices(backend, backend);
         }
         requireWindows(osName);
-        var backend = new WindowsConnectionBackend(dataDirectory);
+        var backend = new WindowsConnectionBackend(dataDirectory).withDesktopShield(true);
         return new PlatformServices(backend, backend);
     }
 
     public static PlatformServices forMac(Path runtimeDirectory, app.perroute.platform.macos.proxy.MacSystemProxyLifecycle systemProxy) {
         if (!isMac(System.getProperty("os.name"))) throw new UnsupportedOperationException("macOS lifecycle requires macOS");
         var runtime = app.perroute.service.XrayRuntime.forPlatform(System.getProperty("os.name"), System.getProperty("os.arch"), AppDirectories.coreDirectory());
-        var backend = new app.perroute.platform.macos.MacConnectionBackend(runtime, runtimeDirectory, true, java.util.Objects.requireNonNull(systemProxy));
+        var backend = new app.perroute.platform.macos.MacConnectionBackend(runtime, runtimeDirectory, true, java.util.Objects.requireNonNull(systemProxy))
+                .withDesktopShield(true);
         return new PlatformServices(backend, backend);
     }
 
@@ -41,7 +43,8 @@ public final class PlatformBootstrap {
         if (!isMac(System.getProperty("os.name"))) throw new UnsupportedOperationException("macOS lifecycle requires macOS");
         var runtime = app.perroute.service.XrayRuntime.forPlatform(System.getProperty("os.name"),System.getProperty("os.arch"),AppDirectories.coreDirectory());
         var backend = new app.perroute.platform.macos.MacConnectionBackend(runtime,runtimeDirectory,true,
-                java.util.Objects.requireNonNull(services.systemProxy()),services.perApp());
+                java.util.Objects.requireNonNull(services.systemProxy()),services.perApp())
+                .withDesktopShield(true);
         return new PlatformServices(backend,backend);
     }
 

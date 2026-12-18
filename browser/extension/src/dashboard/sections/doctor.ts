@@ -37,6 +37,13 @@ async function safetyChecks(): Promise<Safety[]> {
     out.push({ status: 'warn', title: 'WebRTC', detail: 'The WebRTC setting could not be read.' });
   }
   out.push({ status: 'ok', title: 'Name lookups (DNS)', detail: 'Sites that use the tunnel are looked up by the server, so your network does not see their names. Direct sites use your normal DNS.' });
+  if (s?.locationShield === false) {
+    out.push({ status: 'warn', title: 'Location & timezone shield', detail: 'Off: sites can read your system timezone, locale and geolocation.', fix: { label: 'Settings', href: '#settings' } });
+  } else if (app?.shield) {
+    out.push({ status: 'ok', title: 'Location & timezone shield', detail: `Websites see timezone ${app.shield.timezone}, locale ${app.shield.locale}, and denied geolocation.` });
+  } else {
+    out.push({ status: 'ok', title: 'Location & timezone shield', detail: 'Turns on when you connect to match your server timezone and block geolocation/DNS-prefetch leaks.' });
+  }
   out.push(
     s?.killSwitch
       ? { status: 'ok', title: 'Kill switch', detail: 'If the tunnel drops, tunnel sites stay offline; sites your rules send directly keep working.' }

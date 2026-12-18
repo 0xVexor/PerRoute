@@ -1,0 +1,1 @@
+Scope is this directory only. Read DESIGN.md. Reuse shared Terrain and Switch, CSS variables and existing controls. Avoid raw color additions outside tokens. Update stories for new screens. Preserve demo labeling and zero network permissions. Run npm test, npm run build and npm run check before release. Report skipped checks.

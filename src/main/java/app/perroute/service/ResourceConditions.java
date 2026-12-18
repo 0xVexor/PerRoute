@@ -30,6 +30,10 @@ public final class ResourceConditions {
     private ResourceConditions() {}
 
     public static Snapshot read() {
+        String os = System.getProperty("os.name", "").trim().toLowerCase(java.util.Locale.ROOT);
+        if (os.equals("mac os x") || os.equals("darwin")) {
+            return readMac();
+        }
         boolean battery = false, saver = false;
         try {
             SystemPowerStatus status = new SystemPowerStatus();
@@ -41,6 +45,33 @@ public final class ResourceConditions {
         } catch (LinkageError | RuntimeException unavailable) {
         }
         return new Snapshot(battery, saver, metered());
+    }
+
+    private static Snapshot readMac() {
+        boolean battery = false, saver = false;
+        String batt = runCommand("pmset", "-g", "batt");
+        if (batt != null) {
+            String lower = batt.toLowerCase(java.util.Locale.ROOT);
+            battery = lower.contains("battery power") || lower.contains("discharging");
+        }
+        String prefs = runCommand("pmset", "-g");
+        if (prefs != null) {
+            String lower = prefs.toLowerCase(java.util.Locale.ROOT);
+            saver = lower.matches("(?s).*\\blowpowermode\\s+1\\b.*");
+        }
+        return new Snapshot(battery, saver, false);
+    }
+
+    private static String runCommand(String... command) {
+        try {
+            Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            byte[] output = process.getInputStream().readAllBytes();
+            if (!process.waitFor(3, TimeUnit.SECONDS)) { process.destroyForcibly(); return null; }
+            return process.exitValue() == 0 ? new String(output, StandardCharsets.UTF_8) : null;
+        } catch (Exception error) {
+            if (error instanceof InterruptedException) Thread.currentThread().interrupt();
+            return null;
+        }
     }
 
     public static boolean meteredFrom(String output) {

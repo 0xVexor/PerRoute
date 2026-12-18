@@ -58,6 +58,7 @@ public final class ProxiFyreManager {
             Matcher matcher = SERVICE_STATE.matcher(output);
             return matcher.find() && Integer.parseInt(matcher.group(1)) == 4 ? DriverState.RUNNING : DriverState.STOPPED;
         } catch (Exception unknown) {
+            IssueLog.record("proxifyre", "Could not query Windows Packet Filter driver state", unknown);
             return DriverState.UNKNOWN;
         }
     }
@@ -157,6 +158,7 @@ public final class ProxiFyreManager {
             Matcher matcher = SERVICE_STATE.matcher(new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
             return matcher.find() && Integer.parseInt(matcher.group(1)) == 4 ? "running" : "stopped";
         } catch (Exception unknown) {
+            IssueLog.record("proxifyre", "Could not query ProxiFyre service state", unknown);
             return "stopped";
         }
     }
@@ -181,6 +183,7 @@ public final class ProxiFyreManager {
             Object proxies = Json.object(Files.readString(config, StandardCharsets.UTF_8)).get("proxies");
             return proxies instanceof List<?> list ? list.size() : 0;
         } catch (IOException | RuntimeException unreadable) {
+            IssueLog.record("proxifyre", "Could not read configured ProxiFyre applications", unreadable);
             return 0;
         }
     }
@@ -195,6 +198,7 @@ public final class ProxiFyreManager {
                     .map(handle -> handle.info().command().orElse("").equalsIgnoreCase(runtime.resolve("ProxiFyre.exe").toString()))
                     .orElse(false);
         } catch (IOException | RuntimeException unreadable) {
+            IssueLog.record("proxifyre", "Could not inspect ProxiFyre sidecar PID", unreadable);
             return false;
         }
     }
@@ -208,11 +212,12 @@ public final class ProxiFyreManager {
 
         Path executable = runtime.resolve("ProxiFyre.exe");
         Path consoleLog = runtime.resolve("perroute-console.log");
-        Process started = new ProcessBuilder(executable.toString(), "--allow-not-admin")
+        ProcessBuilder builder = new ProcessBuilder(executable.toString(), "--allow-not-admin")
                 .directory(runtime.toFile())
                 .redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.appendTo(consoleLog.toFile()))
-                .start();
+                .redirectOutput(ProcessBuilder.Redirect.appendTo(consoleLog.toFile()));
+        DesktopEnvironmentShield.stripProxyEnvironment(builder.environment());
+        Process started = builder.start();
         limitedProcess = started;
         Files.writeString(runtime.resolve("perroute.pid"), Long.toString(started.pid()), StandardCharsets.US_ASCII);
         Thread.sleep(1_500);
@@ -265,7 +270,8 @@ public final class ProxiFyreManager {
                 catch (java.util.concurrent.TimeoutException e) { handle.destroyForcibly(); }
                 catch (java.util.concurrent.ExecutionException e) { throw new IOException("Could not stop ProxiFyre", e); }
             }
-        } catch (NumberFormatException ignored) {
+        } catch (NumberFormatException error) {
+            IssueLog.record("proxifyre", "Ignored invalid ProxiFyre PID file " + pidFile, error);
         } finally {
             Files.deleteIfExists(pidFile);
         }
@@ -275,7 +281,8 @@ public final class ProxiFyreManager {
         try {
             String text = Files.isRegularFile(file) ? Files.readString(file, StandardCharsets.UTF_8).strip() : "";
             return text.length() <= maxCharacters ? text : text.substring(text.length() - maxCharacters);
-        } catch (IOException ignored) {
+        } catch (IOException error) {
+            IssueLog.record("proxifyre", "Could not read ProxiFyre log " + file, error);
             return "";
         }
     }
@@ -338,7 +345,8 @@ public final class ProxiFyreManager {
         try {
             Process process = new ProcessBuilder("sc.exe", "query", SERVICE_NAME).redirectErrorStream(true).start();
             return process.waitFor(5, TimeUnit.SECONDS) && process.exitValue() == 0;
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            IssueLog.record("proxifyre", "Could not check ProxiFyre service existence", error);
             return false;
         }
     }
